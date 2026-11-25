@@ -40,6 +40,12 @@ void ThreadPool::workerLoop(size_t workerIndex) {
   thread_local std::string threadName =
       "gfx1993-worker-" + std::to_string(workerIndex);
   GFX1993_SET_THREAD_NAME(threadName.c_str());
+  // Every worker takes the same short name for the operating system: the
+  // index does not fit its 15 characters beside a useful prefix, and a pool
+  // reads better as one group than as sixteen single threads. The profiler
+  // still gets the numbered name above, which is where one worker needs
+  // telling from another.
+  setOsThreadName("gfx-worker");
 
   size_t seenGeneration = 0;
   for (;;) {
