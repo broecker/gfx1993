@@ -150,8 +150,52 @@ GTEST("Rasterizer Test") {
         const ivec2 px(x, y);
 
         EXPECT(frameBuffer->getPixel(px) == vec4(1, 0, 0, 1));
-        // Not sure what the actual value is.
-        EXPECT(depthBuffer->getDepth(px) != -1);
+        EXPECT(depthBuffer->getDepth(px) == 0.f);
+      }
+    }
+  }
+
+  SHOULD("Draw screen filling quad at the given depth") {
+    RenderConfig config;
+    config.framebuffer = frameBuffer;
+    config.depthbuffer = depthBuffer;
+    config.viewport = viewport;
+    config.vertexShader = std::make_shared<DefaultVertexTransform>();
+    config.fragmentShader =
+        std::make_shared<SingleColorShader>(vec4(1, 0, 0, 1));
+
+    const vec4 black(0, 0, 0, 1);
+    const vec4 red(1, 0, 0, 1);
+
+    // Something was already drawn at a depth of 0.5 in a single pixel; the rest
+    // is empty.
+    const ivec2 occluder(1, 2);
+    const auto clear = [&] {
+      frameBuffer->clear(black);
+      depthBuffer->clear();
+      depthBuffer->plot(occluder, 0.5f);
+    };
+
+    // At the far plane, the quad is drawn behind it.
+    clear();
+    rasterizer.drawScreenFillingQuad(config, 1.f);
+    for (int x = 0; x < TEST_W; ++x) {
+      for (int y = 0; y < TEST_H; ++y) {
+        const ivec2 px(x, y);
+        const bool hidden = px == occluder;
+        EXPECT(frameBuffer->getPixel(px) == (hidden ? black : red));
+        EXPECT(depthBuffer->getDepth(px) == (hidden ? 0.5f : 1.f));
+      }
+    }
+
+    // By default, it is drawn at the near plane and covers everything.
+    clear();
+    rasterizer.drawScreenFillingQuad(config);
+    for (int x = 0; x < TEST_W; ++x) {
+      for (int y = 0; y < TEST_H; ++y) {
+        const ivec2 px(x, y);
+        EXPECT(frameBuffer->getPixel(px) == red);
+        EXPECT(depthBuffer->getDepth(px) == 0.f);
       }
     }
   }

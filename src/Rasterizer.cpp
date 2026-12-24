@@ -403,7 +403,8 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
   }
 }
 
-void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig) {
+void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig,
+                                       float depth) {
   if (!renderConfig.isValid()) {
     std::cerr << "Invalid render configuration!\n";
     return;
@@ -420,6 +421,7 @@ void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig) {
       sgeo.color = vec4(1);
       sgeo.normal = vec3(0);
       sgeo.windowCoord = glm::ivec2(x, y) + renderConfig.viewport->origin;
+      sgeo.depth = depth;
 
       vec2 pos = vec2(x, y) / vec2(renderConfig.viewport->size.x,
                                    renderConfig.viewport->size.y);

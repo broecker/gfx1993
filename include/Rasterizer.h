@@ -44,7 +44,11 @@ public:
 
   // Fills the screen in coordinates [0..1] with the given fragment shader.
   // Because no actual vertices are drawn, no vertex shader is used.
-  void drawScreenFillingQuad(const RenderConfig &renderConfig);
+  // The depth is in window coordinates and is used for the depth test and the
+  // depth write: 0 is the near plane (e.g. for overlays), 1 the far plane (e.g.
+  // for backgrounds).
+  void drawScreenFillingQuad(const RenderConfig &renderConfig,
+                             float depth = 0.f);
 
   inline void resetDebugInfo() { debugInfo.reset(); }
 
