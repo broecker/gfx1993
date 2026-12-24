@@ -16,11 +16,11 @@ using glm::vec4;
 namespace {
 
 // Define a couple of colors.
-constexpr vec4 R(1,0,0,1);
-constexpr vec4 Y(1,1,0,1);
-constexpr vec4 G(0,1,0,1);
-constexpr vec4 B(0,0,1,1);
-constexpr vec4 hotPink(1,0,1,1);
+constexpr vec4 R(1, 0, 0, 1);
+constexpr vec4 Y(1, 1, 0, 1);
+constexpr vec4 G(0, 1, 0, 1);
+constexpr vec4 B(0, 0, 1, 1);
+constexpr vec4 hotPink(1, 0, 1, 1);
 
 // Creates a 2x2 texture for testing:
 //  +---+---+
@@ -34,143 +34,140 @@ static std::unique_ptr<Texture> makeTestTexture() {
   return tex;
 }
 
-}  // namespace
+} // namespace
 
-GTEST("Texture Test") {
-  SHOULD("Create flat texture 1") {
-    auto tex = Texture::makeFlat(1, 1, hotPink);
-    
-    ASSERT(tex.get() != nullptr);
-    EXPECT(tex->getTexel(vec2(0,0)) == hotPink);
-    EXPECT(tex->getTexel(vec2(1,0)) == hotPink);
-    EXPECT(tex->getTexel(vec2(0,1)) == hotPink);
-    EXPECT(tex->getTexel(vec2(1,1)) == hotPink);
-    EXPECT(tex->getTexel(vec2(0.5)) == hotPink);
-  }
+GTEST("Texture Test"){
+    SHOULD("Create flat texture 1"){auto tex = Texture::makeFlat(1, 1, hotPink);
 
-  SHOULD("Create flat texture 2") {
-    auto tex = Texture::makeFlat(2, 2, hotPink);
-    
-    ASSERT(tex.get() != nullptr);
-    EXPECT(tex->getTexel(vec2(0,0)) == hotPink);
-    EXPECT(tex->getTexel(vec2(1,0)) == hotPink);
-    EXPECT(tex->getTexel(vec2(0,1)) == hotPink);
-    EXPECT(tex->getTexel(vec2(1,1)) == hotPink);
-    EXPECT(tex->getTexel(vec2(0.5)) == hotPink);
-  }
+ASSERT(tex.get() != nullptr);
+EXPECT(tex->getTexel(vec2(0, 0)) == hotPink);
+EXPECT(tex->getTexel(vec2(1, 0)) == hotPink);
+EXPECT(tex->getTexel(vec2(0, 1)) == hotPink);
+EXPECT(tex->getTexel(vec2(1, 1)) == hotPink);
+EXPECT(tex->getTexel(vec2(0.5)) == hotPink);
+} // namespace gfx1993
 
-  SHOULD("Create checkerboard") {
-    // +---+---+
-    // | 1 | 0 |
-    // +---+---+
-    // | 0 | 1 |
-    // +---+---+
-    auto tex = Texture::makeCheckerboard(4, 4, 2, 
-      vec4(1), vec4(0));
+SHOULD("Create flat texture 2") {
+  auto tex = Texture::makeFlat(2, 2, hotPink);
 
-    ASSERT(tex.get() != nullptr);
-    EXPECT(tex->getTexel(vec2(0,0)) == vec4(1));
-    EXPECT(tex->getTexel(vec2(1,0)) == vec4(0));
-    EXPECT(tex->getTexel(vec2(0,1)) == vec4(1));
-    EXPECT(tex->getTexel(vec2(1,1)) == vec4(0));
-    EXPECT(tex->getTexel(vec2(0.5)) == vec4(0));
-  }
+  ASSERT(tex.get() != nullptr);
+  EXPECT(tex->getTexel(vec2(0, 0)) == hotPink);
+  EXPECT(tex->getTexel(vec2(1, 0)) == hotPink);
+  EXPECT(tex->getTexel(vec2(0, 1)) == hotPink);
+  EXPECT(tex->getTexel(vec2(1, 1)) == hotPink);
+  EXPECT(tex->getTexel(vec2(0.5)) == hotPink);
+}
 
-  SHOULD("Use texel centerpoint for coordinates") {
-    auto tex = Texture::makeCheckerboard(2, 2, 1, 
-      vec4(1), vec4(0));
+SHOULD("Create checkerboard") {
+  // +---+---+
+  // | 1 | 0 |
+  // +---+---+
+  // | 0 | 1 |
+  // +---+---+
+  auto tex = Texture::makeCheckerboard(4, 4, 2, vec4(1), vec4(0));
 
-    ASSERT(tex.get() != nullptr);
-    EXPECT(tex->getTexel(vec2(0.25,0)) == vec4(1));
-    EXPECT(tex->getTexel(vec2(0.5,0)) == vec4(1));
-    EXPECT(tex->getTexel(vec2(0.75,0)) == vec4(0));
-    EXPECT(tex->getTexel(vec2(1,0)) == vec4(0));
-  }
+  ASSERT(tex.get() != nullptr);
+  EXPECT(tex->getTexel(vec2(0, 0)) == vec4(1));
+  EXPECT(tex->getTexel(vec2(1, 0)) == vec4(0));
+  EXPECT(tex->getTexel(vec2(0, 1)) == vec4(1));
+  EXPECT(tex->getTexel(vec2(1, 1)) == vec4(0));
+  EXPECT(tex->getTexel(vec2(0.5)) == vec4(0));
+}
 
-  SHOULD("Return nullptr for mismatched texture size") {
-    std::vector<vec4> data;
+SHOULD("Use texel centerpoint for coordinates") {
+  auto tex = Texture::makeCheckerboard(2, 2, 1, vec4(1), vec4(0));
 
-    EXPECT(Texture::fromVec4s(32, 32, data).get() == nullptr);
-  }
+  ASSERT(tex.get() != nullptr);
+  EXPECT(tex->getTexel(vec2(0.25, 0)) == vec4(1));
+  EXPECT(tex->getTexel(vec2(0.5, 0)) == vec4(1));
+  EXPECT(tex->getTexel(vec2(0.75, 0)) == vec4(0));
+  EXPECT(tex->getTexel(vec2(1, 0)) == vec4(0));
+}
 
-  SHOULD("Create raw texture") {
-    auto tex = makeTestTexture();
-    EXPECT(tex->getTexel(vec2(0.5, 0)) == vec4(1,0,0,1));
-  }
+SHOULD("Return nullptr for mismatched texture size") {
+  std::vector<vec4> data;
 
-  SHOULD("Clamp texture coordinates") {
-    auto tex = makeTestTexture();
-    EXPECT(tex->getTexel(vec2(0), Texture::CLAMP) == R);
-    EXPECT(tex->getTexel(vec2(-0.5, 0), Texture::CLAMP) == R);
-    EXPECT(tex->getTexel(vec2(1, 0), Texture::CLAMP) == Y);
-    EXPECT(tex->getTexel(vec2(5, 0), Texture::CLAMP) == Y);
-  }
+  EXPECT(Texture::fromVec4s(32, 32, data).get() == nullptr);
+}
 
-  SHOULD("Clamp image coordinates") {
-    auto tex = makeTestTexture();
-    EXPECT(tex->getTexel(ivec2(0), Texture::CLAMP) == R);
-    EXPECT(tex->getTexel(ivec2(-1, 0), Texture::CLAMP) == R);
-    EXPECT(tex->getTexel(ivec2(1, 0), Texture::CLAMP) == Y);
-    EXPECT(tex->getTexel(ivec2(5, 0), Texture::CLAMP) == Y);
-  }
+SHOULD("Create raw texture") {
+  auto tex = makeTestTexture();
+  EXPECT(tex->getTexel(vec2(0.5, 0)) == vec4(1, 0, 0, 1));
+}
 
-  SHOULD("Repeat texture coordinates horizontally") {
-    auto tex = makeTestTexture();
-    // (0,0) (1,0)
-    //   R     Y
-    //   G     B
-    // (0,1)  (1,1)
+SHOULD("Clamp texture coordinates") {
+  auto tex = makeTestTexture();
+  EXPECT(tex->getTexel(vec2(0), Texture::CLAMP) == R);
+  EXPECT(tex->getTexel(vec2(-0.5, 0), Texture::CLAMP) == R);
+  EXPECT(tex->getTexel(vec2(1, 0), Texture::CLAMP) == Y);
+  EXPECT(tex->getTexel(vec2(5, 0), Texture::CLAMP) == Y);
+}
 
-    EXPECT(tex->getTexel(vec2(0), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(vec2(0.9,0), Texture::REPEAT) == Y);
-    EXPECT(tex->getTexel(vec2(1,0), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(vec2(1.6,0), Texture::REPEAT) == Y);
-  }
+SHOULD("Clamp image coordinates") {
+  auto tex = makeTestTexture();
+  EXPECT(tex->getTexel(ivec2(0), Texture::CLAMP) == R);
+  EXPECT(tex->getTexel(ivec2(-1, 0), Texture::CLAMP) == R);
+  EXPECT(tex->getTexel(ivec2(1, 0), Texture::CLAMP) == Y);
+  EXPECT(tex->getTexel(ivec2(5, 0), Texture::CLAMP) == Y);
+}
 
-  SHOULD("Repeat texture coordinates vertically") {
-    auto tex = makeTestTexture();
-    // (0,0) (1,0)
-    //   R     Y
-    //   G     B
-    // (0,1)  (1,1)
+SHOULD("Repeat texture coordinates horizontally") {
+  auto tex = makeTestTexture();
+  // (0,0) (1,0)
+  //   R     Y
+  //   G     B
+  // (0,1)  (1,1)
 
-    EXPECT(tex->getTexel(vec2(0), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(vec2(0,0.6), Texture::REPEAT) == G);
-    EXPECT(tex->getTexel(vec2(0,1), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(vec2(0,0.6), Texture::REPEAT) == G);
-  }
+  EXPECT(tex->getTexel(vec2(0), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(vec2(0.9, 0), Texture::REPEAT) == Y);
+  EXPECT(tex->getTexel(vec2(1, 0), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(vec2(1.6, 0), Texture::REPEAT) == Y);
+}
 
-  SHOULD("Repeat image coordinates horizontally") {
-    auto tex = makeTestTexture();
-    EXPECT(tex->getTexel(ivec2(0), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(ivec2(1,0), Texture::REPEAT) == Y);
-    EXPECT(tex->getTexel(ivec2(2,0), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(ivec2(3,0), Texture::REPEAT) == Y);
-  }
+SHOULD("Repeat texture coordinates vertically") {
+  auto tex = makeTestTexture();
+  // (0,0) (1,0)
+  //   R     Y
+  //   G     B
+  // (0,1)  (1,1)
 
-  SHOULD("Repeat image coordinates vertically") {
-    auto tex = makeTestTexture();
-    // (0,0) (1,0)
-    //   R     Y
-    //   G     B
-    // (0,1)  (1,1)
+  EXPECT(tex->getTexel(vec2(0), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(vec2(0, 0.6), Texture::REPEAT) == G);
+  EXPECT(tex->getTexel(vec2(0, 1), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(vec2(0, 0.6), Texture::REPEAT) == G);
+}
 
-    EXPECT(tex->getTexel(ivec2(0), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(ivec2(0,1), Texture::REPEAT) == G);
-    EXPECT(tex->getTexel(ivec2(0,2), Texture::REPEAT) == R);
-    EXPECT(tex->getTexel(ivec2(0,3), Texture::REPEAT) == G);
-  }
+SHOULD("Repeat image coordinates horizontally") {
+  auto tex = makeTestTexture();
+  EXPECT(tex->getTexel(ivec2(0), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(ivec2(1, 0), Texture::REPEAT) == Y);
+  EXPECT(tex->getTexel(ivec2(2, 0), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(ivec2(3, 0), Texture::REPEAT) == Y);
+}
 
+SHOULD("Repeat image coordinates vertically") {
+  auto tex = makeTestTexture();
+  // (0,0) (1,0)
+  //   R     Y
+  //   G     B
+  // (0,1)  (1,1)
 
-  SHOULD("Perlin noise output is repeatable") {
-    auto tex = Texture::perlinNoise(32, 32);
-    ASSERT(tex.get() != nullptr);
+  EXPECT(tex->getTexel(ivec2(0), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(ivec2(0, 1), Texture::REPEAT) == G);
+  EXPECT(tex->getTexel(ivec2(0, 2), Texture::REPEAT) == R);
+  EXPECT(tex->getTexel(ivec2(0, 3), Texture::REPEAT) == G);
+}
 
-    auto tex2 = Texture::perlinNoise(32, 32);
-    ASSERT(tex2.get() != nullptr);
+SHOULD("Perlin noise output is repeatable") {
+  auto tex = Texture::perlinNoise(32, 32);
+  ASSERT(tex.get() != nullptr);
 
-    EXPECT(tex->getTexel(vec2(0,0)) == tex2->getTexel(vec2(0,0)));
-  }
-};
+  auto tex2 = Texture::perlinNoise(32, 32);
+  ASSERT(tex2.get() != nullptr);
 
-}  // namespace gfx1993
+  EXPECT(tex->getTexel(vec2(0, 0)) == tex2->getTexel(vec2(0, 0)));
+}
+}
+;
+
+} // namespace gfx1993

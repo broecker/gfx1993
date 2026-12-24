@@ -33,29 +33,17 @@ struct Vertex {
   glm::vec2 texcoord;
 
   inline Vertex()
-      : position(0, 0, 0, 1),
-        normal(0.f),
-        color(1.f),
-        texcoord(0.f) {}
+      : position(0, 0, 0, 1), normal(0.f), color(1.f), texcoord(0.f) {}
 
   inline explicit Vertex(const glm::vec4 &pos)
-      : position(pos),
-        normal(0.f),
-        color(0, 0, 0, 1),
-        texcoord(0.f) {}
+      : position(pos), normal(0.f), color(0, 0, 0, 1), texcoord(0.f) {}
 
-  inline explicit Vertex(const glm::vec4 &pos, const glm::vec4& col)
-      : position(pos),
-        normal(0.f),
-        color(col),
-        texcoord(0.f) {}
+  inline explicit Vertex(const glm::vec4 &pos, const glm::vec4 &col)
+      : position(pos), normal(0.f), color(col), texcoord(0.f) {}
 
   inline Vertex(const glm::vec4 &pos, const glm::vec3 &n, const glm::vec4 &col,
                 const glm::vec2 &tc)
-      : position(pos),
-        normal(n),
-        color(col),
-        texcoord(tc) {}
+      : position(pos), normal(n), color(col), texcoord(tc) {}
 };
 
 // The output of a vertex shader -- the transformed vertex.
@@ -94,8 +82,7 @@ struct PointPrimitive {
 struct LinePrimitive {
   VertexOut a, b;
 
-  inline LinePrimitive(const VertexOut &a_,
-                       const VertexOut &b_)
+  inline LinePrimitive(const VertexOut &a_, const VertexOut &b_)
       : a(a_), b(b_){};
 
   ShadingGeometry rasterize(float d) const;
@@ -104,16 +91,14 @@ struct LinePrimitive {
 struct TrianglePrimitive {
   VertexOut a, b, c;
   glm::vec3 surfaceNormal;
-  uint64_t  primitiveId;
+  uint64_t primitiveId;
 
-  inline TrianglePrimitive(const VertexOut &a_,
-                           const VertexOut &b_,
-                           const VertexOut &c_,
-                           uint64_t primId = 0)
+  inline TrianglePrimitive(const VertexOut &a_, const VertexOut &b_,
+                           const VertexOut &c_, uint64_t primId = 0)
       : a(a_), b(b_), c(c_),
-        surfaceNormal(glm::normalize(
-          glm::cross(b_.worldPosition - a_.worldPosition,
-                       c_.worldPosition - a_.worldPosition))),
+        surfaceNormal(
+            glm::normalize(glm::cross(b_.worldPosition - a_.worldPosition,
+                                      c_.worldPosition - a_.worldPosition))),
         primitiveId(primId) {}
 
   ShadingGeometry rasterize(const glm::vec3 &bary) const;
@@ -145,8 +130,8 @@ struct ShadingGeometry {
 };
 
 // Linearly interpolates between two ShadingGeometries.
-ShadingGeometry interpolate(const ShadingGeometry &a,
-                            const ShadingGeometry &b, float d);
+ShadingGeometry interpolate(const ShadingGeometry &a, const ShadingGeometry &b,
+                            float d);
 
 // Final fragment shader output that will be written into a framebuffer.
 struct Fragment {

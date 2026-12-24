@@ -9,10 +9,10 @@
 
 namespace gfx1993 {
 
+using glm::epsilonEqual;
 using glm::vec2;
 using glm::vec3;
 using glm::vec4;
-using glm::epsilonEqual;
 
 // Deliberately not named `equal` -- unqualified `equal(vec, vec)` is
 // ambiguous with (and, per partial ordering, loses to) glm::equal(vec, vec),
@@ -27,8 +27,8 @@ using glm::epsilonEqual;
 // (~1.19e-7 at this scale).
 constexpr float kTestEpsilon = 1e-4f;
 
-template<class glm_type>
-inline bool approxEqual(const glm_type& a, const glm_type& b) {
+template <class glm_type>
+inline bool approxEqual(const glm_type &a, const glm_type &b) {
   return glm::all(epsilonEqual(a, b, kTestEpsilon));
 }
 
@@ -85,73 +85,73 @@ TrianglePrimitive makeTriangle(const vec3 &a, const vec3 &b, const vec3 &c) {
   return TrianglePrimitive(va, vb, vc);
 }
 
-GTEST("Clipper Plane Test") {
-  SHOULD("Create from points") {
+GTEST("Clipper Plane Test"){SHOULD("Create from points"){
     Clipper::Plane plane(vec3(0, 0, 0), vec3(15, 0, 0), vec3(00, 20, 0));
 
-    // Plane lies on origin.
-    EXPECT(plane.distance(vec3(0, 0, 0)) == 0.f);
-    // With 0,0,1 as up, as we defined it on the yz plane
-    EXPECT(plane.getNormal() == vec3(0, 0, 1));
-    EXPECT(plane.inFrontSpace(vec3(0, 0, 1)));
-  }
+// Plane lies on origin.
+EXPECT(plane.distance(vec3(0, 0, 0)) == 0.f);
+// With 0,0,1 as up, as we defined it on the yz plane
+EXPECT(plane.getNormal() == vec3(0, 0, 1));
+EXPECT(plane.inFrontSpace(vec3(0, 0, 1)));
+} // namespace gfx1993
 
-  SHOULD("Calculate distances") {
-    // Origin plane, with normal pointing up.
-    Clipper::Plane plane(vec3(0, 1, 0), 0);
+SHOULD("Calculate distances") {
+  // Origin plane, with normal pointing up.
+  Clipper::Plane plane(vec3(0, 1, 0), 0);
 
-    // Points on plane.
-    EXPECT(plane.distance(vec3(0, 0, 0)) == 0.f);
-    EXPECT(plane.distance(vec3(2, 0, 5)) == 0.f);
-    // Point one unit over plane.
-    EXPECT(plane.distance(vec3(0, 1, 0)) == 1.f);
-    // Point one unit below plane.
-    EXPECT(plane.distance(vec3(0, -1, 0)) == -1.f);
-  }
+  // Points on plane.
+  EXPECT(plane.distance(vec3(0, 0, 0)) == 0.f);
+  EXPECT(plane.distance(vec3(2, 0, 5)) == 0.f);
+  // Point one unit over plane.
+  EXPECT(plane.distance(vec3(0, 1, 0)) == 1.f);
+  // Point one unit below plane.
+  EXPECT(plane.distance(vec3(0, -1, 0)) == -1.f);
+}
 
-  SHOULD("Check coplanar frontspace") {
-    // Origin plane, with normal pointing up.
-    Clipper::Plane plane(vec3(0, 1, 0), 0);
+SHOULD("Check coplanar frontspace") {
+  // Origin plane, with normal pointing up.
+  Clipper::Plane plane(vec3(0, 1, 0), 0);
 
-    // Point on plane.
-    EXPECT(plane.inFrontSpace(vec3(0, 0, 0)));
-  }
+  // Point on plane.
+  EXPECT(plane.inFrontSpace(vec3(0, 0, 0)));
+}
 
-  SHOULD("Check backspace") {
-    // Origin plane, with normal pointing up.
-    Clipper::Plane plane(vec3(0, 1, 0), 0);
+SHOULD("Check backspace") {
+  // Origin plane, with normal pointing up.
+  Clipper::Plane plane(vec3(0, 1, 0), 0);
 
-    // Point 2 units below plane -- in back space.
-    EXPECT(!plane.inFrontSpace(vec3(0, -2, 0)));
-  }
+  // Point 2 units below plane -- in back space.
+  EXPECT(!plane.inFrontSpace(vec3(0, -2, 0)));
+}
 
-  SHOULD("Check frontspace") {
-    // Origin plane, with normal pointing up.
-    Clipper::Plane plane(vec3(0, 1, 0), 0);
+SHOULD("Check frontspace") {
+  // Origin plane, with normal pointing up.
+  Clipper::Plane plane(vec3(0, 1, 0), 0);
 
-    // Point 2 units above plane along the normal -- in front space.
-    EXPECT(plane.inFrontSpace(vec3(0, 2, 0)));
-  }
+  // Point 2 units above plane along the normal -- in front space.
+  EXPECT(plane.inFrontSpace(vec3(0, 2, 0)));
+}
 
-  SHOULD("Create Ndc planes") {
-    Clipper clipper;
+SHOULD("Create Ndc planes") {
+  Clipper clipper;
 
-    LinePrimitiveList lines;
-    lines.push_back(makeLine(vec3(-2, 0, 0), vec3(2, 0, 0)));
-    lines.push_back(makeLine(vec3(0, -2, 0), vec3(0, 2, 0)));
-    lines.push_back(makeLine(vec3(0, 0, -2), vec3(0, 0, 2)));
+  LinePrimitiveList lines;
+  lines.push_back(makeLine(vec3(-2, 0, 0), vec3(2, 0, 0)));
+  lines.push_back(makeLine(vec3(0, -2, 0), vec3(0, 2, 0)));
+  lines.push_back(makeLine(vec3(0, 0, -2), vec3(0, 0, 2)));
 
-    LinePrimitiveList clipped = clipper.clipLines(lines);
+  LinePrimitiveList clipped = clipper.clipLines(lines);
 
-    ASSERT(clipped.size() == 3);
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(-1, 0, 0, 1)));
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(1, 0, 0, 1)));
-    EXPECT(approxEqual(clipped[1].a.clipPosition, vec4(0, -1, 0, 1)));
-    EXPECT(approxEqual(clipped[1].b.clipPosition, vec4(0, 1, 0, 1)));
-    EXPECT(approxEqual(clipped[2].a.clipPosition, vec4(0, 0, -1, 1)));
-    EXPECT(approxEqual(clipped[2].b.clipPosition, vec4(0, 0, 1, 1)));
-  }
-};
+  ASSERT(clipped.size() == 3);
+  EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(-1, 0, 0, 1)));
+  EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(1, 0, 0, 1)));
+  EXPECT(approxEqual(clipped[1].a.clipPosition, vec4(0, -1, 0, 1)));
+  EXPECT(approxEqual(clipped[1].b.clipPosition, vec4(0, 1, 0, 1)));
+  EXPECT(approxEqual(clipped[2].a.clipPosition, vec4(0, 0, -1, 1)));
+  EXPECT(approxEqual(clipped[2].b.clipPosition, vec4(0, 0, 1, 1)));
+}
+}
+;
 
 GTEST("Clipper Point Test") {
   SHOULD("Clip points against single plane") {
@@ -225,18 +225,18 @@ GTEST("Clipper Line Test") {
     ASSERT(clipped.size() == 2);
 
     EXPECT(clipped[0].a.clipPosition ==
-          vec4(0, 1, 0, 1)); // First endpoint is unchanged.
+           vec4(0, 1, 0, 1)); // First endpoint is unchanged.
     EXPECT(clipped[0].a.texcoord == vec2(0));
     EXPECT(clipped[0].b.clipPosition ==
-          vec4(0, 0, 0, 1)); // Second endpoint got moved.
+           vec4(0, 0, 0, 1)); // Second endpoint got moved.
     EXPECT(clipped[0].b.texcoord ==
-          vec2(0.5)); // Second parameters got interpolated.
+           vec2(0.5)); // Second parameters got interpolated.
 
     EXPECT(clipped[1].a.clipPosition ==
-          vec4(0, 0, 0, 1)); // First endpoint moved to the plane.
+           vec4(0, 0, 0, 1)); // First endpoint moved to the plane.
     EXPECT(clipped[1].a.texcoord == vec2(0.5));
     EXPECT(clipped[1].b.clipPosition ==
-          vec4(0, 1, 0, 1)); // Second endpoint is unchanged.
+           vec4(0, 1, 0, 1)); // Second endpoint is unchanged.
     EXPECT(clipped[1].b.texcoord == vec2(1));
   }
 
@@ -332,209 +332,199 @@ GTEST("Clipper Line Test") {
   }
 }
 
-GTEST("Clipper Triangle Test") {
-  SHOULD("Not clip triangle in frontspace") {
+GTEST("Clipper Triangle Test"){SHOULD("Not clip triangle in frontspace"){
     // YZ plane at origin with normal at +Y
     Clipper clipper(Clipper::Plane(vec3(0, 1, 0), 0));
 
-    TrianglePrimitiveList triangles;
-    triangles.push_back(
-        makeTriangle(vec3(0, 3, 0), vec3(-2, 1, 0), vec3(2, 1, 0)));
+TrianglePrimitiveList triangles;
+triangles.push_back(makeTriangle(vec3(0, 3, 0), vec3(-2, 1, 0), vec3(2, 1, 0)));
 
-    TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
+TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
 
-    ASSERT(clipped.size() == 1);
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 3, 0, 1)));
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-2, 1, 0, 1)));
-    EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(2, 1, 0, 1)));
-  }
+ASSERT(clipped.size() == 1);
+EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 3, 0, 1)));
+EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-2, 1, 0, 1)));
+EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(2, 1, 0, 1)));
+}
 
-  SHOULD("Discard triangle in backspace") {
-    // YZ plane at origin with normal at -Y
-    Clipper clipper(Clipper::Plane(vec3(0, -1, 0), 0));
+SHOULD("Discard triangle in backspace") {
+  // YZ plane at origin with normal at -Y
+  Clipper clipper(Clipper::Plane(vec3(0, -1, 0), 0));
 
-    TrianglePrimitiveList triangles;
-    triangles.push_back(
-        makeTriangle(vec3(0, 3, 0), vec3(-2, 1, 0), vec3(2, 1, 0)));
+  TrianglePrimitiveList triangles;
+  triangles.push_back(
+      makeTriangle(vec3(0, 3, 0), vec3(-2, 1, 0), vec3(2, 1, 0)));
 
-    TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
+  TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
 
-    EXPECT(clipped.empty());
-  }
+  EXPECT(clipped.empty());
+}
 
-  SHOULD("Not clip triangle against coplanar plane") {
-    // XY plane with normal at +Z
-    Clipper clipper(Clipper::Plane(vec3(0, 0, 1), 0));
+SHOULD("Not clip triangle against coplanar plane") {
+  // XY plane with normal at +Z
+  Clipper clipper(Clipper::Plane(vec3(0, 0, 1), 0));
 
-    TrianglePrimitiveList triangles;
-    // Triangle on XY plane.
-    triangles.push_back(
-        makeTriangle(vec3(0, 3, 0), vec3(-2, 1, 0), vec3(2, 1, 0)));
+  TrianglePrimitiveList triangles;
+  // Triangle on XY plane.
+  triangles.push_back(
+      makeTriangle(vec3(0, 3, 0), vec3(-2, 1, 0), vec3(2, 1, 0)));
 
-    TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
+  TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
 
-    ASSERT(clipped.size() == 1);
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 3, 0, 1)));
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-2, 1, 0, 1)));
-    EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(2, 1, 0, 1)));
-  }
+  ASSERT(clipped.size() == 1);
+  EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 3, 0, 1)));
+  EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-2, 1, 0, 1)));
+  EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(2, 1, 0, 1)));
+}
 
-  SHOULD("Clip triangle with a single point inside") {
-    // XZ plane at two units over the origin.
-    Clipper clipper(Clipper::Plane(vec3(0, 1, 0), 2));
+SHOULD("Clip triangle with a single point inside") {
+  // XZ plane at two units over the origin.
+  Clipper clipper(Clipper::Plane(vec3(0, 1, 0), 2));
 
-    TrianglePrimitiveList triangles;
-    // Triangle on XY plane.
-    triangles.push_back(
-        makeTriangle(vec3(0, 4, 0), vec3(-4, 0, 0), vec3(4, 0, 0)));
+  TrianglePrimitiveList triangles;
+  // Triangle on XY plane.
+  triangles.push_back(
+      makeTriangle(vec3(0, 4, 0), vec3(-4, 0, 0), vec3(4, 0, 0)));
 
-    TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
+  TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
 
-    ASSERT(clipped.size() == 1);
-    EXPECT(approxEqual(clipped[0].a.clipPosition,
-          vec4(0, 4, 0, 1))); // Top vertex is unchanged.
-    EXPECT(approxEqual(clipped[0].b.clipPosition,
-          vec4(-2, 2, 0, 1))); // Bottom left got moved.
-    EXPECT(approxEqual(clipped[0].c.clipPosition,
-          vec4(2, 2, 0, 1))); // Bottom right got moved.
-  }
+  ASSERT(clipped.size() == 1);
+  EXPECT(approxEqual(clipped[0].a.clipPosition,
+                     vec4(0, 4, 0, 1))); // Top vertex is unchanged.
+  EXPECT(approxEqual(clipped[0].b.clipPosition,
+                     vec4(-2, 2, 0, 1))); // Bottom left got moved.
+  EXPECT(approxEqual(clipped[0].c.clipPosition,
+                     vec4(2, 2, 0, 1))); // Bottom right got moved.
+}
 
-  SHOULD("Clip triangle with a single point inside 2") {
+SHOULD("Clip triangle with a single point inside 2") {
 
-    Clipper clipper(Clipper::Plane(vec3(-1, 0, 0), 2));
+  Clipper clipper(Clipper::Plane(vec3(-1, 0, 0), 2));
 
-    TrianglePrimitiveList triangles;
-    triangles.push_back(
-        makeTriangle(vec3(0, 4, 0), vec3(-4, 0, 0), vec3(4, 0, 0)));
+  TrianglePrimitiveList triangles;
+  triangles.push_back(
+      makeTriangle(vec3(0, 4, 0), vec3(-4, 0, 0), vec3(4, 0, 0)));
 
-    TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
+  TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
 
-    ASSERT(clipped.size() == 1);
-    EXPECT(approxEqual(clipped[0].a.clipPosition,
-          vec4(-2, 2, 0, 1))); // Top vertex got moved.
-    EXPECT(approxEqual(clipped[0].b.clipPosition,
-          vec4(-4, 0, 0, 1))); // Bottom left is unchanged.
-    EXPECT(approxEqual(clipped[0].c.clipPosition,
-          vec4(-2, 0, 0, 1))); // Bottom right got moved.
-  }
+  ASSERT(clipped.size() == 1);
+  EXPECT(approxEqual(clipped[0].a.clipPosition,
+                     vec4(-2, 2, 0, 1))); // Top vertex got moved.
+  EXPECT(approxEqual(clipped[0].b.clipPosition,
+                     vec4(-4, 0, 0, 1))); // Bottom left is unchanged.
+  EXPECT(approxEqual(clipped[0].c.clipPosition,
+                     vec4(-2, 0, 0, 1))); // Bottom right got moved.
+}
 
-  SHOULD("Clip triangle with a single point inside 3") {
+SHOULD("Clip triangle with a single point inside 3") {
 
-    Clipper clipper(Clipper::Plane(vec3(1, 0, 0), 2));
+  Clipper clipper(Clipper::Plane(vec3(1, 0, 0), 2));
 
-    TrianglePrimitiveList triangles;
-    triangles.push_back(
-        makeTriangle(vec3(0, 4, 0), vec3(-4, 0, 0), vec3(4, 0, 0)));
+  TrianglePrimitiveList triangles;
+  triangles.push_back(
+      makeTriangle(vec3(0, 4, 0), vec3(-4, 0, 0), vec3(4, 0, 0)));
 
-    TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
+  TrianglePrimitiveList clipped = clipper.clipTriangles(triangles);
 
-    ASSERT(clipped.size() == 1);
-    EXPECT(approxEqual(clipped[0].a.clipPosition,
-          vec4(2, 2, 0, 1))); // Top vertex got moved.
-    EXPECT(approxEqual(clipped[0].b.clipPosition,
-          vec4(2, 0, 0, 1))); // Bottom left got moved.
-    EXPECT(approxEqual(clipped[0].c.clipPosition,
-          vec4(4, 0, 0, 1))); // Bottom right is unchanged.
-  }
+  ASSERT(clipped.size() == 1);
+  EXPECT(approxEqual(clipped[0].a.clipPosition,
+                     vec4(2, 2, 0, 1))); // Top vertex got moved.
+  EXPECT(approxEqual(clipped[0].b.clipPosition,
+                     vec4(2, 0, 0, 1))); // Bottom left got moved.
+  EXPECT(approxEqual(clipped[0].c.clipPosition,
+                     vec4(4, 0, 0, 1))); // Bottom right is unchanged.
+}
 
-  SHOULD("Clip triangle with two points inside") {
-    Clipper clipper(Clipper::Plane(vec3(0, -1, 0), 0));
+SHOULD("Clip triangle with two points inside") {
+  Clipper clipper(Clipper::Plane(vec3(0, -1, 0), 0));
 
-    TrianglePrimitiveList triangles;
-    triangles.push_back(
-        makeTriangle(vec3(0, 1, 0), vec3(-2, -1, 0), vec3(2, 1, 0)));
+  TrianglePrimitiveList triangles;
+  triangles.push_back(
+      makeTriangle(vec3(0, 1, 0), vec3(-2, -1, 0), vec3(2, 1, 0)));
 
-    auto clipped = clipper.clipTriangles(triangles);
+  auto clipped = clipper.clipTriangles(triangles);
 
-    ASSERT(clipped.size() == 1);
-    // Top position, newly interpolated at the midpoint of the a-b edge.
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(-1, 0, 0, 1)));
-    // Bottom left unchanged.
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-2, -1, 0, 1)));
-    // Right position newly interpolated, at the midpoint of the c-b edge.
-    EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(0, 0, 0, 1)));
-  }
+  ASSERT(clipped.size() == 1);
+  // Top position, newly interpolated at the midpoint of the a-b edge.
+  EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(-1, 0, 0, 1)));
+  // Bottom left unchanged.
+  EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-2, -1, 0, 1)));
+  // Right position newly interpolated, at the midpoint of the c-b edge.
+  EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(0, 0, 0, 1)));
+}
 
+SHOULD("Clip triangle against vertical plane") {
+  auto planes = std::vector<Clipper::Plane>{Clipper::Plane(vec3(1, 0, 0), 0)};
 
-  SHOULD("Clip triangle against vertical plane") {
-    auto planes = std::vector<Clipper::Plane>{
-      Clipper::Plane(vec3(1,0,0), 0)
-    };
+  auto triangles = TrianglePrimitiveList{
+      makeTriangle(vec3(0, 2, 0), vec3(-4, -2, 0), vec3(4, -2, 0))};
 
-    auto triangles = TrianglePrimitiveList{
-      makeTriangle(vec3(0,2,0), vec3(-4,-2,0), vec3(4,-2,0))
-    };
+  Clipper clipper(planes);
 
-    Clipper clipper(planes);
+  auto clipped = clipper.clipTriangles(triangles);
 
-    auto clipped = clipper.clipTriangles(triangles);
+  // Do not create new triangles.
+  ASSERT(clipped.size() == 1);
 
-    // Do not create new triangles.
-    ASSERT(clipped.size() == 1);
+  // Keep the 'right' triangle.
+  EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 2, 0, 1)));
+  EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(0, -2, 0, 1)));
+  EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(4, -2, 0, 1)));
+}
 
-    // Keep the 'right' triangle.
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0,2,0,1)));
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(0,-2,0,1)));
-    EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(4,-2,0,1)));
-  }
+SHOULD("Clip triangle against vertical plane 2") {
+  auto planes = std::vector<Clipper::Plane>{Clipper::Plane(vec3(-1, 0, 0), 0)};
 
-  SHOULD("Clip triangle against vertical plane 2") {
-    auto planes = std::vector<Clipper::Plane>{
-      Clipper::Plane(vec3(-1,0,0), 0)
-    };
+  auto triangles = TrianglePrimitiveList{
+      makeTriangle(vec3(0, 2, 0), vec3(-4, -2, 0), vec3(4, -2, 0))};
 
-    auto triangles = TrianglePrimitiveList{
-      makeTriangle(vec3(0,2,0), vec3(-4,-2,0), vec3(4,-2,0))
-    };
+  Clipper clipper(planes);
 
-    Clipper clipper(planes);
+  auto clipped = clipper.clipTriangles(triangles);
 
-    auto clipped = clipper.clipTriangles(triangles);
+  // Do not create new triangles.
+  ASSERT(clipped.size() == 1);
 
-    // Do not create new triangles.
-    ASSERT(clipped.size() == 1);
+  // Keep the 'left' triangle.
+  EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 2, 0, 1)));
+  EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-4, -2, 0, 1)));
+  EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(0, -2, 0, 1)));
+}
 
-    // Keep the 'left' triangle.
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0,2,0,1)));
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(-4,-2,0,1)));
-    EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(0,-2,0,1)));
-  }
+SHOULD("Clip triangle against multiple planes") {
+  auto planes = std::vector<Clipper::Plane>{
+      Clipper::Plane(vec3(0, 1, 0), 0), Clipper::Plane(vec3(1, 0, 0), 0),
+      Clipper::Plane(vec3(-1, 0, 0),
+                     -5) // This one should not interact with the triangle.
+  };
+  Clipper clipper(planes);
 
-  SHOULD("Clip triangle against multiple planes") {
-    auto planes = std::vector<Clipper::Plane>{
-        Clipper::Plane(vec3(0, 1, 0), 0), Clipper::Plane(vec3(1, 0, 0), 0),
-        Clipper::Plane(vec3(-1, 0, 0),
-                      -5) // This one should not interact with the triangle.
-    };
-    Clipper clipper(planes);
+  TrianglePrimitiveList triangles{
+      makeTriangle(vec3(0, 2, 0), vec3(-4, -2, 0), vec3(4, -2, 0))};
 
-    TrianglePrimitiveList triangles { 
-      makeTriangle(vec3(0, 2, 0), vec3(-4, -2, 0), vec3(4, -2, 0)) };
+  auto clipped = clipper.clipTriangles(triangles);
 
-    auto clipped = clipper.clipTriangles(triangles);
+  // Triangle is clipped by the vertical and horizontal planes.
+  ASSERT(clipped.size() == 1);
+  EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 2, 0, 1)));
+  EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(0, 0, 0, 1)));
+  EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(2, 0, 0, 1)));
+}
 
-    // Triangle is clipped by the vertical and horizontal planes.
-    ASSERT(clipped.size() == 1);
-    EXPECT(approxEqual(clipped[0].a.clipPosition, vec4(0, 2, 0, 1)));
-    EXPECT(approxEqual(clipped[0].b.clipPosition, vec4(0, 0, 0, 1)));
-    EXPECT(approxEqual(clipped[0].c.clipPosition, vec4(2, 0, 0, 1)));
-  }
+SHOULD("Discard triangle if behind w=0 plane") {
+  TrianglePrimitiveList triangle{TrianglePrimitive{
+      VertexOut{.clipPosition = vec4(0, 2, 0, -1)},
+      VertexOut{.clipPosition = vec4(-2, 0, 0, -1)},
+      VertexOut{.clipPosition = vec4(2, 2, 0, -1)},
+  }};
 
-  SHOULD("Discard triangle if behind w=0 plane") {
-    TrianglePrimitiveList triangle{
-      TrianglePrimitive{
-        VertexOut{.clipPosition=vec4( 0,2,0, -1)},
-        VertexOut{.clipPosition=vec4(-2,0,0, -1)},
-        VertexOut{.clipPosition=vec4( 2,2,0, -1)},
-      }
-    };
+  Clipper clipper;
 
-    Clipper clipper;
+  auto clipped = clipper.clipTriangles(triangle);
 
-    auto clipped = clipper.clipTriangles(triangle);
+  EXPECT(clipped.empty());
+}
+}
+;
 
-    EXPECT(clipped.empty());
-  }
-};
-
-}  // namespace gfx1993
+} // namespace gfx1993

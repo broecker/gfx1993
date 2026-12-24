@@ -1,0 +1,14 @@
+# Project-wide C++ formatting.
+#
+# Plain LLVM style, which is what this codebase already approximates: two-space
+# indent, 80-column limit, and `const Type &name` reference placement. Keeping
+# the deviation list empty is deliberate -- every local override is a rule that
+# has to be remembered, re-litigated and kept in sync with contributors'
+# editors, and nothing here was worth that cost.
+#
+# Standard is pinned to match CMAKE_CXX_STANDARD in the top-level CMakeLists,
+# so clang-format parses the same dialect the compiler does.
+---
+Language:        Cpp
+BasedOnStyle:    LLVM
+Standard:        c++17
