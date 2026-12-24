@@ -33,7 +33,7 @@ struct Vertex {
   glm::vec2 texcoord;
 
   inline Vertex()
-      : position(0, 0, 0, 1), 
+      : position(0, 0, 0, 1),
         normal(0.f),
         color(1.f),
         texcoord(0.f) {}
@@ -75,6 +75,9 @@ struct VertexOut {
   // User/custom-defined varyings that will be interpolated between
   // fragments.
   glm::vec4 varying[GFX1993_SHADER_VARYING_COUNT];
+
+  // 1 / clip-space W. Filled during the perspective divide.
+  float invW = 1.f;
 };
 
 // Linearly interpolates between two vertexouts.
@@ -109,7 +112,7 @@ struct TrianglePrimitive {
                            uint64_t primId = 0)
       : a(a_), b(b_), c(c_),
         surfaceNormal(glm::normalize(
-          glm::cross(b_.worldPosition - a_.worldPosition, 
+          glm::cross(b_.worldPosition - a_.worldPosition,
                        c_.worldPosition - a_.worldPosition))),
         primitiveId(primId) {}
 

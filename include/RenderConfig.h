@@ -40,6 +40,10 @@ struct RenderConfig {
   // function.
   bool alphaBlending = false;
 
+  // Whether to use perspective correct / affine interpolations. Turning this
+  // off creates the distinctive 'PS1' / early 3D engine texture warping.
+  bool perspectiveCorrect = true;
+
   // If set to true, triangles facing away from our view will be discarded.
   bool cullBackFaces = true;
 

@@ -59,9 +59,7 @@ void Rasterizer::drawPoints(const RenderConfig &renderConfig,
 
     // Perspective divide
     for (auto &p : clipped) {
-      if (p.p.clipPosition.w <= 0) {
-        std::cout << "p: " << p.p.clipPosition << std::endl;
-      }
+      p.p.invW = 1.f / p.p.clipPosition.w;
       p.p.clipPosition /= p.p.clipPosition.w;
     }
   }
@@ -105,7 +103,7 @@ void Rasterizer::drawPoints(const RenderConfig &renderConfig,
         SAVE_COUNTER(drawFragment(renderConfig, sgeo), debugInfo.points);
       }
       debugInfo.points.drawn++;
-    }    
+    }
   }
 }
 
@@ -183,10 +181,8 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
 
     // Perspective divide
     for (auto &line : clipped) {
-      if (line.a.clipPosition.w < 0 || line.b.clipPosition.w < 0) {
-        std::cout << "a: " << line.a.clipPosition << " b: " << line.b.clipPosition
-                  << std::endl;
-      }
+      line.a.invW = 1.f / line.a.clipPosition.w;
+      line.b.invW = 1.f / line.b.clipPosition.w;
 
       line.a.clipPosition /= line.a.clipPosition.w;
       line.b.clipPosition /= line.b.clipPosition.w;
@@ -238,7 +234,6 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
                 sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
             if (lineLength == 0) {
               // Invalid line.
-              // TODO(mbroecker): Report error?
               continue;
             }
 
@@ -336,7 +331,7 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
   TrianglePrimitiveList triangles;
   {
     GFX1993_ZONE_N("rasterize.tris.assembly");
-    
+
     // https://www.gamasutra.com/view/news/168577/Indepth_Software_rasterizer_and_triangle_clipping.php
     // https://fgiesen.wordpress.com/2011/07/05/a-trip-through-the-graphics-pipeline-2011-part-5/
     for (size_t i = 0; i < indices.size(); i += 3) {
@@ -358,6 +353,10 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
     // Perspective divide
     for (size_t i = 0; i < clipped.size(); ++i) {
       auto& triangle = clipped[i];
+      triangle.a.invW = 1.f / triangle.a.clipPosition.w;
+      triangle.b.invW = 1.f / triangle.b.clipPosition.w;
+      triangle.c.invW = 1.f / triangle.c.clipPosition.w;
+
       triangle.a.clipPosition /= triangle.a.clipPosition.w;
       triangle.b.clipPosition /= triangle.b.clipPosition.w;
       triangle.c.clipPosition /= triangle.c.clipPosition.w;
@@ -369,7 +368,7 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
         if (clipNormal.z <= 0) {
           debugInfo.triangles.backfaceCulled++;
         } else {
-          trianglesToDraw.push_back(i);  
+          trianglesToDraw.push_back(i);
         }
       } else {
         trianglesToDraw.push_back(i);
@@ -468,7 +467,6 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
 
   if (lineLength == 0) {
     // Invalid line.
-    // TODO(mbroecker): Report error?
     return;
   }
 
@@ -608,7 +606,13 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
 
         if (orientation * w0 >= 0 && orientation * w1 >= 0 &&
             orientation * w2 >= 0) {
-          ShadingGeometry sgeo = t.rasterize(lambda);
+
+          vec3 weights = lambda;
+          if (renderConfig.perspectiveCorrect) {
+            weights *= vec3(t.a.invW, t.b.invW, t.c.invW);
+          }
+
+          ShadingGeometry sgeo = t.rasterize(weights);
           sgeo.windowCoord = p;
           sgeo.depth = z;
 
@@ -683,7 +687,7 @@ bool Rasterizer::drawFragment(const RenderConfig &renderConfig,
   // No need for shading, write to depth buffer and that's it.
   if (!renderConfig.framebuffer) {
     return drawDepthFragment(renderConfig, geometry);
-  } 
+  }
 
   if (!renderConfig.depthbuffer ||
       !renderConfig.depthTest ||
