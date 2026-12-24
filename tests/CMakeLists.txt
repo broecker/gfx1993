@@ -4,10 +4,17 @@ cmake_minimum_required(VERSION 3.9.0)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -O0 -g -DGLM_ENABLE_EXPERIMENTAL")
 
 include(FetchContent)
+# Pinned to an exact revision rather than a branch: GUnit has no ABI/API
+# stability guarantee, and its EXPECT/ASSERT operator overloads have changed
+# behaviour between revisions (the floating-point comparison path in
+# GUnit/GAssert.h, for instance). Tracking `master` means a fresh
+# FetchContent can pull different assertion semantics on any machine, on any
+# day, with no local change to blame. This is v1.16.0 plus three commits,
+# the last of which fixes variable printing on assertion failure.
 FetchContent_Declare(
 gunit
 GIT_REPOSITORY https://github.com/cpp-testing/GUnit.git
-GIT_TAG        master
+GIT_TAG        b00874d951d67fb388960138ac8a9f20d24ade85
 )
 FETCHCONTENT_MAKEAVAILABLE(gunit)
 

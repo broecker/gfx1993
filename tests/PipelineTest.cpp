@@ -151,7 +151,7 @@ GTEST("Pipeline Test") {
     EXPECT(c.position == vec3(0.5, 0.5, 0));
     EXPECT(c.color == vec4(1,0,0,1));
     EXPECT(c.texcoord == vec2(0.5, 0));
-    EXPECT(c.depth == 0.5);
+    EXPECT(c.depth == 0.5f);
   }
 };
 

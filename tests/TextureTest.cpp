@@ -40,7 +40,7 @@ GTEST("Texture Test") {
   SHOULD("Create flat texture 1") {
     auto tex = Texture::makeFlat(1, 1, hotPink);
     
-    ASSERT(tex != nullptr);
+    ASSERT(tex.get() != nullptr);
     EXPECT(tex->getTexel(vec2(0,0)) == hotPink);
     EXPECT(tex->getTexel(vec2(1,0)) == hotPink);
     EXPECT(tex->getTexel(vec2(0,1)) == hotPink);
@@ -51,7 +51,7 @@ GTEST("Texture Test") {
   SHOULD("Create flat texture 2") {
     auto tex = Texture::makeFlat(2, 2, hotPink);
     
-    ASSERT(tex != nullptr);
+    ASSERT(tex.get() != nullptr);
     EXPECT(tex->getTexel(vec2(0,0)) == hotPink);
     EXPECT(tex->getTexel(vec2(1,0)) == hotPink);
     EXPECT(tex->getTexel(vec2(0,1)) == hotPink);
@@ -68,7 +68,7 @@ GTEST("Texture Test") {
     auto tex = Texture::makeCheckerboard(4, 4, 2, 
       vec4(1), vec4(0));
 
-    ASSERT(tex != nullptr);
+    ASSERT(tex.get() != nullptr);
     EXPECT(tex->getTexel(vec2(0,0)) == vec4(1));
     EXPECT(tex->getTexel(vec2(1,0)) == vec4(0));
     EXPECT(tex->getTexel(vec2(0,1)) == vec4(1));
@@ -80,7 +80,7 @@ GTEST("Texture Test") {
     auto tex = Texture::makeCheckerboard(2, 2, 1, 
       vec4(1), vec4(0));
 
-    ASSERT(tex != nullptr);
+    ASSERT(tex.get() != nullptr);
     EXPECT(tex->getTexel(vec2(0.25,0)) == vec4(1));
     EXPECT(tex->getTexel(vec2(0.5,0)) == vec4(1));
     EXPECT(tex->getTexel(vec2(0.75,0)) == vec4(0));
@@ -90,7 +90,7 @@ GTEST("Texture Test") {
   SHOULD("Return nullptr for mismatched texture size") {
     std::vector<vec4> data;
 
-    EXPECT(Texture::fromVec4s(32, 32, data) == nullptr);
+    EXPECT(Texture::fromVec4s(32, 32, data).get() == nullptr);
   }
 
   SHOULD("Create raw texture") {
@@ -164,10 +164,10 @@ GTEST("Texture Test") {
 
   SHOULD("Perlin noise output is repeatable") {
     auto tex = Texture::perlinNoise(32, 32);
-    ASSERT(tex != nullptr);
+    ASSERT(tex.get() != nullptr);
 
     auto tex2 = Texture::perlinNoise(32, 32);
-    ASSERT(tex2 != nullptr);
+    ASSERT(tex2.get() != nullptr);
 
     EXPECT(tex->getTexel(vec2(0,0)) == tex2->getTexel(vec2(0,0)));
   }

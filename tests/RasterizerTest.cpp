@@ -234,11 +234,11 @@ GTEST("Rasterizer Test") {
     // Top row and left column are red (clear color) and depth is is not set.
     for (int x = 0; x < TEST_W; ++x) {
       EXPECT(frameBuffer->getPixel(x, 0) == red);
-      EXPECT(depthBuffer->getDepth(x, 0) == 10);
+      EXPECT(depthBuffer->getDepth(x, 0) == 10.f);
     }
     for (int y = 0; y < TEST_H; ++y) {
       EXPECT(frameBuffer->getPixel(0, y) == red);
-      EXPECT(depthBuffer->getDepth(0, y) == 10);
+      EXPECT(depthBuffer->getDepth(0, y) == 10.f);
     }
 
     EXPECT(rasterizer.getDebugInfo().points.drawn == 1);
@@ -251,7 +251,7 @@ GTEST("Rasterizer Test") {
     for (int x = 0; x < 3; ++x) {
       for (int y = 0; y < 3; ++y) {
         EXPECT(frameBuffer->getPixel(1+x, 1+y) == black);
-        EXPECT(depthBuffer->getDepth(1+x, 1+y) == 0);
+        EXPECT(depthBuffer->getDepth(1+x, 1+y) == 0.f);
       }
     }
   }
@@ -432,11 +432,11 @@ GTEST("Rasterizer Test") {
       for (int y = 0; y < TEST_H; ++y) {
         if (x == 2 && y == 2) {
           EXPECT(frameBuffer->getPixel(x, y) == black);
-          EXPECT(depthBuffer->getDepth(x, y) == 0);
+          EXPECT(depthBuffer->getDepth(x, y) == 0.f);
         }
         else {
           EXPECT(frameBuffer->getPixel(x, y) == red);
-          EXPECT(depthBuffer->getDepth(x,y) == 10);
+          EXPECT(depthBuffer->getDepth(x,y) == 10.f);
         }
       }
     }

@@ -32,35 +32,54 @@ inline bool approxEqual(const glm_type& a, const glm_type& b) {
   return glm::all(epsilonEqual(a, b, kTestEpsilon));
 }
 
+// VertexOut is an aggregate with no default member initializers, so a plain
+// `VertexOut v;` leaves worldPosition, worldNormal, color and every varying
+// as indeterminate values. These helpers value-initialize with `{}` and then
+// fill in what the test cares about, which keeps two things honest:
+//
+//  - TrianglePrimitive's constructor derives surfaceNormal from the *world*
+//    positions, so a triangle built without them reads uninitialized memory
+//    (gcc flags it as -Wuninitialized through glm's operator-). Setting
+//    worldPosition alongside clipPosition is also what a real vertex shader
+//    produces, and it makes surfaceNormal a genuine normal rather than the
+//    NaN that normalize(cross(0, 0)) would yield.
+//  - Clipping interpolates every varying when it splits an edge, so the
+//    varying array has to start from a defined value too.
 PointPrimitive makePoint(const vec3 &p) {
-  VertexOut vout;
+  VertexOut vout{};
   vout.clipPosition = vec4(p, 1);
+  vout.worldPosition = p;
   return PointPrimitive(vout);
 }
 
 LinePrimitive makeLine(const vec3 &a, const vec3 &b) {
-  VertexOut va;
+  VertexOut va{};
   va.clipPosition = vec4(a, 1);
+  va.worldPosition = a;
   va.texcoord = vec2(0);
 
-  VertexOut vb;
+  VertexOut vb{};
   vb.clipPosition = vec4(b, 1);
+  vb.worldPosition = b;
   vb.texcoord = vec2(1);
 
   return LinePrimitive(va, vb);
 }
 
 TrianglePrimitive makeTriangle(const vec3 &a, const vec3 &b, const vec3 &c) {
-  VertexOut va;
+  VertexOut va{};
   va.clipPosition = vec4(a, 1);
+  va.worldPosition = a;
   va.texcoord = vec2(0);
 
-  VertexOut vb;
+  VertexOut vb{};
   vb.clipPosition = vec4(b, 1);
+  vb.worldPosition = b;
   vb.texcoord = vec2(1, 0);
 
-  VertexOut vc;
+  VertexOut vc{};
   vc.clipPosition = vec4(c, 1);
+  vc.worldPosition = c;
   vc.texcoord = vec2(0, 1);
 
   return TrianglePrimitive(va, vb, vc);
@@ -71,7 +90,7 @@ GTEST("Clipper Plane Test") {
     Clipper::Plane plane(vec3(0, 0, 0), vec3(15, 0, 0), vec3(00, 20, 0));
 
     // Plane lies on origin.
-    EXPECT(plane.distance(vec3(0, 0, 0)) == 0);
+    EXPECT(plane.distance(vec3(0, 0, 0)) == 0.f);
     // With 0,0,1 as up, as we defined it on the yz plane
     EXPECT(plane.getNormal() == vec3(0, 0, 1));
     EXPECT(plane.inFrontSpace(vec3(0, 0, 1)));
@@ -82,12 +101,12 @@ GTEST("Clipper Plane Test") {
     Clipper::Plane plane(vec3(0, 1, 0), 0);
 
     // Points on plane.
-    EXPECT(plane.distance(vec3(0, 0, 0)) == 0);
-    EXPECT(plane.distance(vec3(2, 0, 5)) == 0);
+    EXPECT(plane.distance(vec3(0, 0, 0)) == 0.f);
+    EXPECT(plane.distance(vec3(2, 0, 5)) == 0.f);
     // Point one unit over plane.
-    EXPECT(plane.distance(vec3(0, 1, 0)) == 1);
+    EXPECT(plane.distance(vec3(0, 1, 0)) == 1.f);
     // Point one unit below plane.
-    EXPECT(plane.distance(vec3(0, -1, 0)) == -1);
+    EXPECT(plane.distance(vec3(0, -1, 0)) == -1.f);
   }
 
   SHOULD("Check coplanar frontspace") {
@@ -164,9 +183,9 @@ GTEST("Clipper Point Test") {
 
     // Only the 3 points below the plane position of y = 2
     ASSERT(clipped.size() == 3);
-    EXPECT(clipped[0].p.clipPosition.y == 0);
-    EXPECT(clipped[1].p.clipPosition.y == 1);
-    EXPECT(clipped[2].p.clipPosition.y == 2);
+    EXPECT(clipped[0].p.clipPosition.y == 0.f);
+    EXPECT(clipped[1].p.clipPosition.y == 1.f);
+    EXPECT(clipped[2].p.clipPosition.y == 2.f);
   }
 
   SHOULD("Clip points between two planes") {
