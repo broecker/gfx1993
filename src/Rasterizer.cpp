@@ -1,11 +1,11 @@
 #include "Rasterizer.h"
 
-#include "config.h"
 #include "Depthbuffer.h"
 #include "Framebuffer.h"
 #include "Profiler.h"
-#include "Viewport.h"
 #include "Shader.h"
+#include "Viewport.h"
+#include "config.h"
 
 #include <algorithm>
 #include <glm/ext.hpp>
@@ -23,7 +23,33 @@ using glm::vec4;
 
 namespace gfx1993 {
 
-#define SAVE_COUNTER(rasterFunction, debugCounter) if (rasterFunction) {debugCounter.fragmentsDrawn++;} else {debugCounter.fragmentsDiscarded++;}
+namespace {
+
+// Divides the clip position by w in place. This sets clipPosition.w to 1, so
+// 1/w is kept for perspective-correct interpolation.
+static inline void perspectiveDivide(VertexOut &v) {
+  v.invW = 1.f / v.clipPosition.w;
+  v.clipPosition /= v.clipPosition.w;
+}
+
+// Converts the screen-space parameter t of a point on the line a-b to the
+// parameter used to interpolate the vertex attributes.
+static inline float attributeParameter(const RenderConfig &renderConfig,
+                                       const LinePrimitive &line, float t) {
+  if (!renderConfig.perspectiveCorrect) {
+    return t;
+  }
+  return t * line.b.invW / glm::mix(line.a.invW, line.b.invW, t);
+}
+
+} // namespace
+
+#define SAVE_COUNTER(rasterFunction, debugCounter)                             \
+  if (rasterFunction) {                                                        \
+    debugCounter.fragmentsDrawn++;                                             \
+  } else {                                                                     \
+    debugCounter.fragmentsDiscarded++;                                         \
+  }
 
 void Rasterizer::drawPoints(const RenderConfig &renderConfig,
                             const VertexList &vertices,
@@ -38,7 +64,8 @@ void Rasterizer::drawPoints(const RenderConfig &renderConfig,
   VertexOutList transformedVertices;
   {
     GFX1993_ZONE_N("rasterize.points.transform");
-    transformedVertices = transformVertices(vertices, renderConfig.vertexShader);
+    transformedVertices =
+        transformVertices(vertices, renderConfig.vertexShader);
   }
 
   // Primitive assembly
@@ -56,11 +83,9 @@ void Rasterizer::drawPoints(const RenderConfig &renderConfig,
     GFX1993_ZONE_N("rasterize.points.clip");
     clipped = clipper.clipPointsToNdc(points);
 
-
     // Perspective divide
     for (auto &p : clipped) {
-      p.p.invW = 1.f / p.p.clipPosition.w;
-      p.p.clipPosition /= p.p.clipPosition.w;
+      perspectiveDivide(p.p);
     }
   }
 
@@ -79,12 +104,12 @@ void Rasterizer::drawPoints(const RenderConfig &renderConfig,
 
       // Enable 'fat' points here.
       if (renderConfig.pointSize > 1) {
-        int halfSize = (renderConfig.pointSize-1) / 2;
+        int halfSize = (renderConfig.pointSize - 1) / 2;
         for (int x = -halfSize; x <= halfSize; ++x) {
           for (int y = -halfSize; y <= halfSize; ++y) {
             // calculate shading geometry
             ShadingGeometry sgeo = p.rasterize();
-            sgeo.windowCoord = ivec2(pos_win) + ivec2(x,y);
+            sgeo.windowCoord = ivec2(pos_win) + ivec2(x, y);
             sgeo.depth = pos_win.z;
 
             if (!renderConfig.viewport->isInside(sgeo.windowCoord)) {
@@ -97,8 +122,8 @@ void Rasterizer::drawPoints(const RenderConfig &renderConfig,
         }
       } else {
         ShadingGeometry sgeo = p.rasterize();
-          sgeo.windowCoord = ivec2(pos_win);
-          sgeo.depth = pos_win.z;
+        sgeo.windowCoord = ivec2(pos_win);
+        sgeo.depth = pos_win.z;
         // shade fragment and plot
         SAVE_COUNTER(drawFragment(renderConfig, sgeo), debugInfo.points);
       }
@@ -115,8 +140,7 @@ VertexOutList Rasterizer::transformVertices(
 
 #if GFX1993_PARALLEL_TRANSFORM
   threadPool.parallelFor(
-      vertices.size(),
-      [&](size_t /*worker*/, size_t begin, size_t end) {
+      vertices.size(), [&](size_t /*worker*/, size_t begin, size_t end) {
         GFX1993_ZONE_N("rasterize.transform.worker");
         for (size_t i = begin; i < end; ++i) {
           out[i] = vertexShader->transformSingle(vertices[i]);
@@ -146,7 +170,8 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
   }
 
   if (indices.size() % 2 == 1) {
-    std::cerr << "Invalid indices; expected an even number, got: " << indices.size() << std::endl;
+    std::cerr << "Invalid indices; expected an even number, got: "
+              << indices.size() << std::endl;
     return;
   }
 
@@ -158,12 +183,13 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
   transformedVertices.reserve(vertices.size());
   {
     GFX1993_ZONE_N("rasterize.lines.transform");
-    transformedVertices = transformVertices(vertices, renderConfig.vertexShader);
+    transformedVertices =
+        transformVertices(vertices, renderConfig.vertexShader);
   }
 
   // Primitive assembly
   LinePrimitiveList lines;
-  lines.reserve(indices.size()/2);
+  lines.reserve(indices.size() / 2);
   {
     GFX1993_ZONE_N("rasterize.lines.assembly");
     for (size_t i = 0; i < indices.size(); i += 2) {
@@ -181,11 +207,8 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
 
     // Perspective divide
     for (auto &line : clipped) {
-      line.a.invW = 1.f / line.a.clipPosition.w;
-      line.b.invW = 1.f / line.b.clipPosition.w;
-
-      line.a.clipPosition /= line.a.clipPosition.w;
-      line.b.clipPosition /= line.b.clipPosition.w;
+      perspectiveDivide(line.a);
+      perspectiveDivide(line.b);
     }
   }
 
@@ -212,64 +235,64 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
         threadPool.getThreadCount());
     std::vector<uint32_t> perWorkerLinesDrawn(threadPool.getThreadCount(), 0);
 
-    threadPool.parallelFor(
-        clipped.size(),
-        [&](size_t worker, size_t begin, size_t end) {
-          GFX1993_ZONE_N("rasterize.lines.shade.worker");
-          auto &pending = perWorkerFragments[worker];
-          uint32_t &linesDrawn = perWorkerLinesDrawn[worker];
+    threadPool.parallelFor(clipped.size(), [&](size_t worker, size_t begin,
+                                               size_t end) {
+      GFX1993_ZONE_N("rasterize.lines.shade.worker");
+      auto &pending = perWorkerFragments[worker];
+      uint32_t &linesDrawn = perWorkerLinesDrawn[worker];
 
-          for (size_t i = begin; i < end; ++i) {
-            const LinePrimitive &line = clipped[i];
+      for (size_t i = begin; i < end; ++i) {
+        const LinePrimitive &line = clipped[i];
 
-            const vec3 posA_win =
-                renderConfig.viewport->calculateWindowCoordinates(line.a.clipPosition);
-            const vec3 posB_win =
-                renderConfig.viewport->calculateWindowCoordinates(line.b.clipPosition);
+        const vec3 posA_win = renderConfig.viewport->calculateWindowCoordinates(
+            line.a.clipPosition);
+        const vec3 posB_win = renderConfig.viewport->calculateWindowCoordinates(
+            line.b.clipPosition);
 
-            ivec2 a = ivec2(posA_win);
-            ivec2 b = ivec2(posB_win);
+        ivec2 a = ivec2(posA_win);
+        ivec2 b = ivec2(posB_win);
 
-            float lineLength =
-                sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
-            if (lineLength == 0) {
-              // Invalid line.
-              continue;
-            }
+        unsigned int positionCounter = 0;
+        int dx = abs(a.x - b.x), sx = a.x < b.x ? 1 : -1;
+        int dy = abs(a.y - b.y), sy = a.y < b.y ? 1 : -1;
 
-            unsigned int positionCounter = 0;
-            int dx = abs(a.x - b.x), sx = a.x < b.x ? 1 : -1;
-            int dy = abs(a.y - b.y), sy = a.y < b.y ? 1 : -1;
-            int err = (dx > dy ? dx : -dy) / 2, e2;
+        const int stepCount = std::max(dx, dy);
+        if (stepCount == 0) {
+          // Invalid line;
+          continue;
+        }
 
-            for (;;) {
-              float delta = std::min(1.f, positionCounter / lineLength);
-              float depth = glm::mix(posA_win.z, posB_win.z, delta);
+        int err = (dx > dy ? dx : -dy) / 2, e2;
 
-              ShadingGeometry sgeo = line.rasterize(positionCounter / lineLength);
-              sgeo.windowCoord = a;
-              sgeo.depth = depth;
+        for (;;) {
+          float delta = static_cast<float>(positionCounter) / stepCount;
+          float depth = glm::mix(posA_win.z, posB_win.z, delta);
 
-              pending.push_back(
-                  {a, depth, renderConfig.fragmentShader->shadeSingle(sgeo)});
+          ShadingGeometry sgeo =
+              line.rasterize(attributeParameter(renderConfig, line, delta));
+          sgeo.windowCoord = a;
+          sgeo.depth = depth;
 
-              // 'Core' Bresenham algorithm.
-              if (a.x == b.x && a.y == b.y)
-                break;
-              e2 = err;
-              if (e2 > -dx) {
-                err -= dy;
-                a.x += sx;
-              }
-              if (e2 < dy) {
-                err += dx;
-                a.y += sy;
-              }
-              ++positionCounter;
-            }
-            ++linesDrawn;
+          pending.push_back(
+              {a, depth, renderConfig.fragmentShader->shadeSingle(sgeo)});
+
+          // 'Core' Bresenham algorithm.
+          if (a.x == b.x && a.y == b.y)
+            break;
+          e2 = err;
+          if (e2 > -dx) {
+            err -= dy;
+            a.x += sx;
           }
-        });
+          if (e2 < dy) {
+            err += dx;
+            a.y += sy;
+          }
+          ++positionCounter;
+        }
+        ++linesDrawn;
+      }
+    });
 
     for (uint32_t linesDrawn : perWorkerLinesDrawn) {
       debugInfo.lines.drawn += linesDrawn;
@@ -280,9 +303,9 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
     // ThreadPool::parallelFor splits into contiguous, increasing ranges).
     for (const auto &pending : perWorkerFragments) {
       for (const auto &pf : pending) {
-        SAVE_COUNTER(
-            commitShadedFragment(renderConfig, pf.windowCoord, pf.depth, pf.frag),
-            debugInfo.lines);
+        SAVE_COUNTER(commitShadedFragment(renderConfig, pf.windowCoord,
+                                          pf.depth, pf.frag),
+                     debugInfo.lines);
       }
     }
   }
@@ -352,19 +375,16 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
 
     // Perspective divide
     for (size_t i = 0; i < clipped.size(); ++i) {
-      auto& triangle = clipped[i];
-      triangle.a.invW = 1.f / triangle.a.clipPosition.w;
-      triangle.b.invW = 1.f / triangle.b.clipPosition.w;
-      triangle.c.invW = 1.f / triangle.c.clipPosition.w;
-
-      triangle.a.clipPosition /= triangle.a.clipPosition.w;
-      triangle.b.clipPosition /= triangle.b.clipPosition.w;
-      triangle.c.clipPosition /= triangle.c.clipPosition.w;
+      auto &triangle = clipped[i];
+      perspectiveDivide(triangle.a);
+      perspectiveDivide(triangle.b);
+      perspectiveDivide(triangle.c);
 
       if (renderConfig.cullBackFaces) {
         GFX1993_ZONE_N("rasterize.tris.clip.cullface");
-        vec3 clipNormal = glm::normalize(glm::cross(vec3(triangle.b.clipPosition) - vec3(triangle.a.clipPosition),
-                                                      vec3(triangle.c.clipPosition) - vec3(triangle.a.clipPosition)));
+        vec3 clipNormal = glm::normalize(glm::cross(
+            vec3(triangle.b.clipPosition) - vec3(triangle.a.clipPosition),
+            vec3(triangle.c.clipPosition) - vec3(triangle.a.clipPosition)));
         if (clipNormal.z <= 0) {
           debugInfo.triangles.backfaceCulled++;
         } else {
@@ -373,7 +393,6 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
       } else {
         trianglesToDraw.push_back(i);
       }
-
     }
   }
 
@@ -384,8 +403,7 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
   }
 }
 
-
-void Rasterizer::drawScreenFillingQuad(const RenderConfig& renderConfig) {
+void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig) {
   if (!renderConfig.isValid()) {
     std::cerr << "Invalid render configuration!\n";
     return;
@@ -401,9 +419,10 @@ void Rasterizer::drawScreenFillingQuad(const RenderConfig& renderConfig) {
       ShadingGeometry sgeo;
       sgeo.color = vec4(1);
       sgeo.normal = vec3(0);
-      sgeo.windowCoord = glm::ivec2(x,y) + renderConfig.viewport->origin;
+      sgeo.windowCoord = glm::ivec2(x, y) + renderConfig.viewport->origin;
 
-      vec2 pos = vec2(x,y) / vec2(renderConfig.viewport->size.x, renderConfig.viewport->size.y);
+      vec2 pos = vec2(x, y) / vec2(renderConfig.viewport->size.x,
+                                   renderConfig.viewport->size.y);
       sgeo.position = vec3(pos, 0.0);
       sgeo.texcoord = pos;
 
@@ -421,15 +440,15 @@ void Rasterizer::drawScreenFillingQuad(const RenderConfig& renderConfig) {
   std::vector<std::pair<uint32_t, uint32_t>> perWorkerCounts(
       threadPool.getThreadCount(), std::make_pair(0u, 0u));
 
-  threadPool.parallelFor(
-      renderConfig.viewport->size.y,
-      [&](size_t worker, size_t begin, size_t end) {
-        GFX1993_ZONE_N("rasterize.screenQuad.worker");
-        auto &counts = perWorkerCounts[worker];
-        for (size_t y = begin; y < end; ++y) {
-          shadeScreenQuadRow(static_cast<int>(y), counts.first, counts.second);
-        }
-      });
+  threadPool.parallelFor(renderConfig.viewport->size.y,
+                         [&](size_t worker, size_t begin, size_t end) {
+                           GFX1993_ZONE_N("rasterize.screenQuad.worker");
+                           auto &counts = perWorkerCounts[worker];
+                           for (size_t y = begin; y < end; ++y) {
+                             shadeScreenQuadRow(static_cast<int>(y),
+                                                counts.first, counts.second);
+                           }
+                         });
 
   for (const auto &counts : perWorkerCounts) {
     debugInfo.screenFillingQuad.fragmentsDrawn += counts.first;
@@ -461,25 +480,26 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
   ivec2 a = ivec2(posA_win);
   ivec2 b = ivec2(posB_win);
 
-  float lineLength =
-      sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
   unsigned int positionCounter = 0;
 
-  if (lineLength == 0) {
+  const int dx = abs(a.x - b.y), sx = a.x < b.x ? 1 : -1;
+  const int dy = abs(a.y - b.y), sy = a.y < b.y ? 1 : -1;
+  // Bresenham takes one step per pixel along the major axis.
+  const int stepCount = std::max(dx, dy);
+  if (stepCount == 0) {
     // Invalid line.
     return;
   }
 
-  int dx = abs(a.x - b.x), sx = a.x < b.x ? 1 : -1;
-  int dy = abs(a.y - b.y), sy = a.y < b.y ? 1 : -1;
   int err = (dx > dy ? dx : -dy) / 2, e2;
 
   for (;;) {
     // interpolation for depth and texturing/color
-    float delta = std::min(1.f, positionCounter / lineLength);
+    float delta = static_cast<float>(positionCounter) / stepCount;
     float depth = mix(posA_win.z, posB_win.z, delta);
 
-    ShadingGeometry sgeo = line.rasterize(positionCounter / lineLength);
+    ShadingGeometry sgeo =
+        line.rasterize(attributeParameter(renderConfig, line, delta));
     sgeo.windowCoord = a;
     sgeo.depth = depth;
 
@@ -583,7 +603,7 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
     GFX1993_ZONE_N("rasterize.tris.shade.fill");
 
     auto shadeTriangleRow = [&](int y, uint32_t &fragmentsDrawn,
-                               uint32_t &fragmentsDiscarded) {
+                                uint32_t &fragmentsDiscarded) {
       for (int x = min.x; x <= max.x; ++x) {
         // position
         ivec2 p(x, y);
@@ -601,8 +621,8 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
         lambda.z = (float)w2 / w;
 
         // calculate depth here
-        float z =
-            lambda.x * posA_win.z + lambda.y * posB_win.z + lambda.z * posC_win.z;
+        float z = lambda.x * posA_win.z + lambda.y * posB_win.z +
+                  lambda.z * posC_win.z;
 
         if (orientation * w0 >= 0 && orientation * w1 >= 0 &&
             orientation * w2 >= 0) {
@@ -631,8 +651,8 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
     // Only large triangles are worth spreading across the pool; see config.h.
     // TODO(mbroecker): Maybe also consider whether one dimension of the
     // bounding box is much larger than the other.
-    const long long boxPixels =
-        static_cast<long long>(rowCount) * static_cast<long long>(max.x - min.x + 1);
+    const long long boxPixels = static_cast<long long>(rowCount) *
+                                static_cast<long long>(max.x - min.x + 1);
     if (rowCount > 1 && threadPool.getThreadCount() > 1 &&
         boxPixels >= GFX1993_PARALLEL_SHADE_TRIANGLE_MIN_PIXELS) {
       // Each worker accumulates its own counts -- merged into debugInfo once
@@ -640,16 +660,16 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
       std::vector<std::pair<uint32_t, uint32_t>> perWorkerCounts(
           threadPool.getThreadCount(), std::make_pair(0u, 0u));
 
-      threadPool.parallelFor(
-          static_cast<size_t>(rowCount),
-          [&](size_t worker, size_t begin, size_t end) {
-            GFX1993_ZONE_N("rasterize.tris.shade.fill.worker");
-            auto &counts = perWorkerCounts[worker];
-            for (size_t i = begin; i < end; ++i) {
-              shadeTriangleRow(min.y + static_cast<int>(i), counts.first,
-                               counts.second);
-            }
-          });
+      threadPool.parallelFor(static_cast<size_t>(rowCount),
+                             [&](size_t worker, size_t begin, size_t end) {
+                               GFX1993_ZONE_N(
+                                   "rasterize.tris.shade.fill.worker");
+                               auto &counts = perWorkerCounts[worker];
+                               for (size_t i = begin; i < end; ++i) {
+                                 shadeTriangleRow(min.y + static_cast<int>(i),
+                                                  counts.first, counts.second);
+                               }
+                             });
 
       for (const auto &counts : perWorkerCounts) {
         debugInfo.triangles.fragmentsDrawn += counts.first;
@@ -667,7 +687,7 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
   }
 }
 
-bool Rasterizer::drawDepthFragment(const RenderConfig& renderConfig,
+bool Rasterizer::drawDepthFragment(const RenderConfig &renderConfig,
                                    const ShadingGeometry &geometry) const {
   if (!renderConfig.depthWrite) {
     return false;
@@ -676,8 +696,8 @@ bool Rasterizer::drawDepthFragment(const RenderConfig& renderConfig,
     return renderConfig.depthbuffer->conditionalPlot(
         geometry.windowCoord.x, geometry.windowCoord.y, geometry.depth);
   } else {
-    renderConfig.depthbuffer->plot(
-        geometry.windowCoord.x, geometry.windowCoord.y, geometry.depth);
+    renderConfig.depthbuffer->plot(geometry.windowCoord.x,
+                                   geometry.windowCoord.y, geometry.depth);
     return true;
   }
 }
@@ -689,11 +709,9 @@ bool Rasterizer::drawFragment(const RenderConfig &renderConfig,
     return drawDepthFragment(renderConfig, geometry);
   }
 
-  if (!renderConfig.depthbuffer ||
-      !renderConfig.depthTest ||
-      (renderConfig.depthbuffer &&
-        renderConfig.depthbuffer->isVisible(geometry.windowCoord,
-                                            geometry.depth))) {
+  if (!renderConfig.depthbuffer || !renderConfig.depthTest ||
+      (renderConfig.depthbuffer && renderConfig.depthbuffer->isVisible(
+                                       geometry.windowCoord, geometry.depth))) {
 
     Fragment frag = renderConfig.fragmentShader->shadeSingle(geometry);
 
@@ -736,7 +754,7 @@ bool Rasterizer::commitShadedFragment(const RenderConfig &renderConfig,
     }
     if (renderConfig.depthTest) {
       return renderConfig.depthbuffer->conditionalPlot(windowCoord.x,
-                                                        windowCoord.y, depth);
+                                                       windowCoord.y, depth);
     } else {
       renderConfig.depthbuffer->plot(windowCoord.x, windowCoord.y, depth);
       return true;
@@ -745,7 +763,7 @@ bool Rasterizer::commitShadedFragment(const RenderConfig &renderConfig,
 
   if (!renderConfig.depthbuffer || !renderConfig.depthTest ||
       (renderConfig.depthbuffer &&
-        renderConfig.depthbuffer->isVisible(windowCoord, depth))) {
+       renderConfig.depthbuffer->isVisible(windowCoord, depth))) {
 
     // Fragment was discarded by the frag shader -- ignore and keep
     // rasterizing.
@@ -759,10 +777,9 @@ bool Rasterizer::commitShadedFragment(const RenderConfig &renderConfig,
 
     // If we have enabled alpha blending and have a transparent fragment.
     if (renderConfig.alphaBlending && frag.color.a < 1) {
-      glm::vec4 color =
-          renderConfig.framebuffer->getPixel(windowCoord) *
-              (1.f - frag.color.a) +
-          frag.color * frag.color.a;
+      glm::vec4 color = renderConfig.framebuffer->getPixel(windowCoord) *
+                            (1.f - frag.color.a) +
+                        frag.color * frag.color.a;
       renderConfig.framebuffer->plot(windowCoord, color);
     } else {
       renderConfig.framebuffer->plot(windowCoord, frag.color);
@@ -773,4 +790,4 @@ bool Rasterizer::commitShadedFragment(const RenderConfig &renderConfig,
   }
 }
 
-}  // namespace gfx1993
+} // namespace gfx1993

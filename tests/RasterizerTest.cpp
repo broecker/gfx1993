@@ -2,14 +2,14 @@
 
 #include <limits>
 
-#include <iostream>
 #include <glm/ext.hpp>
 #include <glm/gtc/epsilon.hpp>
+#include <iostream>
 
+#include "Pipeline.h"
 #include "Rasterizer.h"
 #include "Shader.h"
 #include "Viewport.h"
-#include "Pipeline.h"
 
 namespace gfx1993 {
 namespace {
@@ -21,14 +21,14 @@ using glm::vec4;
 class TestVertShader : public VertexShader {
 public:
   VertexOut transformSingle(const Vertex &in) override {
-    return VertexOut{.clipPosition = in.position, .color = in.color };
+    return VertexOut{.clipPosition = in.position, .color = in.color};
   }
 };
 
 class TestFragShader : public FragmentShader {
 public:
-  Fragment shadeSingle(const ShadingGeometry& in) override {
-    return Fragment {.color = in.color, .discard=false };
+  Fragment shadeSingle(const ShadingGeometry &in) override {
+    return Fragment{.color = in.color, .discard = false};
   }
 };
 
@@ -36,25 +36,43 @@ class DiscardFragShader : public FragmentShader {
 public:
   Fragment shadeSingle(const ShadingGeometry &in) {
     Fragment out;
-    out.color = vec4(1,0,1,1);
+    out.color = vec4(1, 0, 1, 1);
     out.discard = true;
     return out;
   }
 };
 
-constexpr int TEST_W=4;
-constexpr int TEST_H=4;
-constexpr int TEST_PIXELS=TEST_W*TEST_H;
+// Passes clip position and texture coordinates through.
+class TexcoordVertShader : public VertexShader {
+public:
+  VertexOut transformSingle(const Vertex &in) override {
+    VertexOut out{};
+    out.clipPosition = in.position;
+    out.texcoord = in.texcoord;
+    return out;
+  }
+};
 
-}  // namespace
+// Writes the interpolated texture coordinates and depth as color.
+class TexcoordDepthFragShader : public FragmentShader {
+public:
+  Fragment shadeSingle(const ShadingGeometry &in) override {
+    return Fragment{.color = vec4(in.texcoord, in.depth, 1), .discard = false};
+  }
+};
+
+constexpr int TEST_W = 4;
+constexpr int TEST_H = 4;
+constexpr int TEST_PIXELS = TEST_W * TEST_H;
+
+} // namespace
 
 GTEST("Rasterizer Test") {
   Rasterizer rasterizer;
 
   auto frameBuffer = std::make_shared<Framebuffer>(TEST_W, TEST_H);
-  auto depthBuffer =
-  std::make_shared<Depthbuffer>(TEST_W, TEST_H);
-  auto viewport = std::make_shared<Viewport>(0,0,TEST_W, TEST_H);
+  auto depthBuffer = std::make_shared<Depthbuffer>(TEST_W, TEST_H);
+  auto viewport = std::make_shared<Viewport>(0, 0, TEST_W, TEST_H);
 
   SHOULD("Draw screen filling quad") {
     RenderConfig config;
@@ -62,16 +80,18 @@ GTEST("Rasterizer Test") {
     config.depthbuffer = nullptr;
     config.viewport = viewport;
     config.depthWrite = false;
-     
+
     config.vertexShader = std::make_shared<DefaultVertexTransform>();
-    config.fragmentShader = std::make_shared<SingleColorShader>(vec4(1,0,0,1));
+    config.fragmentShader =
+        std::make_shared<SingleColorShader>(vec4(1, 0, 0, 1));
 
     rasterizer.drawScreenFillingQuad(config);
 
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.processed == 1);
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.drawn == 1);
-    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn == TEST_PIXELS);
-    EXPECT(frameBuffer->getPixel(ivec2(0,0)) == vec4(1,0,0,1));
+    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn ==
+           TEST_PIXELS);
+    EXPECT(frameBuffer->getPixel(ivec2(0, 0)) == vec4(1, 0, 0, 1));
   }
 
   SHOULD("Not draw to depth buffer when depth write is disabled") {
@@ -80,22 +100,24 @@ GTEST("Rasterizer Test") {
     config.depthbuffer = depthBuffer;
     config.viewport = viewport;
     config.depthWrite = false;
-     
+
     depthBuffer->clear(2.0f);
 
     config.vertexShader = std::make_shared<DefaultVertexTransform>();
-    config.fragmentShader = std::make_shared<SingleColorShader>(vec4(1,0,0,1));
+    config.fragmentShader =
+        std::make_shared<SingleColorShader>(vec4(1, 0, 0, 1));
 
     rasterizer.drawScreenFillingQuad(config);
 
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.processed == 1);
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.drawn == 1);
-    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn == TEST_PIXELS);
+    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn ==
+           TEST_PIXELS);
 
     for (int x = 0; x < TEST_W; ++x) {
       for (int y = 0; y < TEST_H; ++y) {
         const ivec2 px(x, y);
-        EXPECT(frameBuffer->getPixel(px) == vec4(1,0,0,1));
+        EXPECT(frameBuffer->getPixel(px) == vec4(1, 0, 0, 1));
         EXPECT(depthBuffer->getDepth(px) == 2.0f);
       }
     }
@@ -109,23 +131,25 @@ GTEST("Rasterizer Test") {
     // That's an odd combination though.
     config.depthWrite = true;
     config.depthTest = false;
-     
+
     depthBuffer->clear(-1.0f);
 
     config.vertexShader = std::make_shared<DefaultVertexTransform>();
-    config.fragmentShader = std::make_shared<SingleColorShader>(vec4(1,0,0,1));
+    config.fragmentShader =
+        std::make_shared<SingleColorShader>(vec4(1, 0, 0, 1));
 
     rasterizer.drawScreenFillingQuad(config);
 
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.processed == 1);
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.drawn == 1);
-    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn == TEST_PIXELS);
+    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn ==
+           TEST_PIXELS);
 
     for (int x = 0; x < TEST_W; ++x) {
       for (int y = 0; y < TEST_H; ++y) {
         const ivec2 px(x, y);
 
-        EXPECT(frameBuffer->getPixel(px) == vec4(1,0,0,1));
+        EXPECT(frameBuffer->getPixel(px) == vec4(1, 0, 0, 1));
         // Not sure what the actual value is.
         EXPECT(depthBuffer->getDepth(px) != -1);
       }
@@ -137,8 +161,8 @@ GTEST("Rasterizer Test") {
     config.framebuffer = frameBuffer;
     config.depthbuffer = depthBuffer;
     config.viewport = viewport;
-     
-    frameBuffer->clear(vec4(1,0,0,1));
+
+    frameBuffer->clear(vec4(1, 0, 0, 1));
     depthBuffer->clear();
 
     config.vertexShader = std::make_shared<DefaultVertexTransform>();
@@ -154,7 +178,7 @@ GTEST("Rasterizer Test") {
       for (int y = 0; y < TEST_H; ++y) {
         const ivec2 px(x, y);
 
-        EXPECT(frameBuffer->getPixel(px) == vec4(1,0,0,1));
+        EXPECT(frameBuffer->getPixel(px) == vec4(1, 0, 0, 1));
         EXPECT(depthBuffer->getDepth(px) == std::numeric_limits<float>::max());
       }
     }
@@ -164,14 +188,13 @@ GTEST("Rasterizer Test") {
     RenderConfig config;
     config.framebuffer = frameBuffer;
     config.depthbuffer = depthBuffer;
-    config.viewport = std::make_shared<Viewport>(1, 1, TEST_W-2, TEST_H-2);
+    config.viewport = std::make_shared<Viewport>(1, 1, TEST_W - 2, TEST_H - 2);
 
-    const vec4 red = vec4(1,0,0,1);
-    const vec4 blue = vec4(0,1,0,1);
+    const vec4 red = vec4(1, 0, 0, 1);
+    const vec4 blue = vec4(0, 1, 0, 1);
 
     frameBuffer->clear(red);
     depthBuffer->clear(100.f);
-
 
     config.vertexShader = std::make_shared<DefaultVertexTransform>();
     config.fragmentShader = std::make_shared<SingleColorShader>(blue);
@@ -180,7 +203,8 @@ GTEST("Rasterizer Test") {
 
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.processed == 1);
     EXPECT(rasterizer.getDebugInfo().screenFillingQuad.drawn == 1);
-    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn == (TEST_W-2)*(TEST_H-2));
+    EXPECT(rasterizer.getDebugInfo().screenFillingQuad.fragmentsDrawn ==
+           (TEST_W - 2) * (TEST_H - 2));
 
     // EXPECT(frameBuffer->getPixel(0,0) == red);
     // EXPECT(frameBuffer->getPixel(1,0) == blue);
@@ -188,19 +212,19 @@ GTEST("Rasterizer Test") {
     // First and last row are outside the viewport and should be all red.
     for (int x = 0; x < TEST_W; ++x) {
       EXPECT(frameBuffer->getPixel(x, 0) == red);
-      EXPECT(frameBuffer->getPixel(x, TEST_H-1) == red);
+      EXPECT(frameBuffer->getPixel(x, TEST_H - 1) == red);
       EXPECT(depthBuffer->getDepth(x, 0) == 100.f);
-      EXPECT(depthBuffer->getDepth(x, TEST_H-1) == 100.f);
+      EXPECT(depthBuffer->getDepth(x, TEST_H - 1) == 100.f);
     }
 
     // Other rows should have a 1px border.
-    for (int y = 1; y < TEST_H-2; ++y) {
+    for (int y = 1; y < TEST_H - 2; ++y) {
       EXPECT(frameBuffer->getPixel(0, y) == red);
-      EXPECT(frameBuffer->getPixel(TEST_W-1, y) == red);
+      EXPECT(frameBuffer->getPixel(TEST_W - 1, y) == red);
       EXPECT(depthBuffer->getDepth(0, y) == 100.f);
-      EXPECT(depthBuffer->getDepth(TEST_W-1, y) == 100.f);
+      EXPECT(depthBuffer->getDepth(TEST_W - 1, y) == 100.f);
 
-      for (int x = 1; x < TEST_W-2; ++x) {
+      for (int x = 1; x < TEST_W - 2; ++x) {
         EXPECT(frameBuffer->getPixel(x, y) == blue);
         EXPECT(depthBuffer->getDepth(x, y) < 1.f);
       }
@@ -213,7 +237,7 @@ GTEST("Rasterizer Test") {
     config.depthbuffer = depthBuffer;
     config.viewport = viewport;
 
-    const vec4 red = vec4(1,0,0,1);
+    const vec4 red = vec4(1, 0, 0, 1);
 
     frameBuffer->clear(red);
     depthBuffer->clear(10.f);
@@ -224,8 +248,8 @@ GTEST("Rasterizer Test") {
     config.pointSize = 3;
 
     // Draw a single black point at the center of the screen.
-    VertexList points{ Vertex(vec4(0,0,-1,1)) };
-    IndexList indices{ 0 };  
+    VertexList points{Vertex(vec4(0, 0, -1, 1))};
+    IndexList indices{0};
 
     ASSERT(config.isValid());
 
@@ -243,15 +267,14 @@ GTEST("Rasterizer Test") {
 
     EXPECT(rasterizer.getDebugInfo().points.drawn == 1);
     EXPECT(rasterizer.getDebugInfo().points.fragmentsDrawn == 9);
-    
 
     // The 3x3 pixel area (i.e. the point) is filled with black and depth is
     // set.
-    const vec4 black(0,0,0,1);
+    const vec4 black(0, 0, 0, 1);
     for (int x = 0; x < 3; ++x) {
       for (int y = 0; y < 3; ++y) {
-        EXPECT(frameBuffer->getPixel(1+x, 1+y) == black);
-        EXPECT(depthBuffer->getDepth(1+x, 1+y) == 0.f);
+        EXPECT(frameBuffer->getPixel(1 + x, 1 + y) == black);
+        EXPECT(depthBuffer->getDepth(1 + x, 1 + y) == 0.f);
       }
     }
   }
@@ -356,8 +379,9 @@ GTEST("Rasterizer Test") {
       fb->clear(vec4(0, 0, 0, 1));
       db->clear();
       const vec4 white(1, 1, 1, 1);
-      const VertexList vertices{Vertex(vec4(-1, -1, 0, 1), white), Vertex(vec4(1, -1, 0, 1), white),
-                                Vertex(vec4(1, 1, 0, 1), white), Vertex(vec4(-1, 1, 0, 1), white)};
+      const VertexList vertices{
+          Vertex(vec4(-1, -1, 0, 1), white), Vertex(vec4(1, -1, 0, 1), white),
+          Vertex(vec4(1, 1, 0, 1), white), Vertex(vec4(-1, 1, 0, 1), white)};
       rasterizer.resetDebugInfo();
       rasterizer.drawTriangles(config, vertices, IndexList{0, 1, 2, 0, 2, 3});
 
@@ -368,8 +392,10 @@ GTEST("Rasterizer Test") {
       EXPECT(pixels == size * size);
       EXPECT(rasterizer.getDebugInfo().triangles.drawn == 2);
       // Pixels on the shared diagonal are covered by both triangles.
-      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn >= static_cast<uint32_t>(size * size));
-      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn <= static_cast<uint32_t>(size * size + 2 * size));
+      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn >=
+             static_cast<uint32_t>(size * size));
+      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn <=
+             static_cast<uint32_t>(size * size + 2 * size));
     }
   }
 
@@ -403,7 +429,7 @@ GTEST("Rasterizer Test") {
     // A 1x1 px viewport.
     config.viewport = std::make_shared<Viewport>(2, 2, 1, 1);
 
-    const vec4 red = vec4(1,0,0,1);
+    const vec4 red = vec4(1, 0, 0, 1);
 
     frameBuffer->clear(red);
     depthBuffer->clear(10.f);
@@ -415,32 +441,132 @@ GTEST("Rasterizer Test") {
     config.pointSize = 5;
 
     // Draw a single black point at the center of the screen.
-    VertexList points{ Vertex(vec4(0,0,-1,1)) };
-    IndexList indices{ 0 };  
+    VertexList points{Vertex(vec4(0, 0, -1, 1))};
+    IndexList indices{0};
 
     ASSERT(config.isValid());
 
     rasterizer.drawPoints(config, points, indices);
 
     EXPECT(rasterizer.getDebugInfo().points.drawn == 1);
-    EXPECT(rasterizer.getDebugInfo().points.fragmentsDrawn == 1);   
+    EXPECT(rasterizer.getDebugInfo().points.fragmentsDrawn == 1);
 
     // Only the 1x1 pixel area (i.e. the point clipped against the viewport) is
     // filled with black and depth is set.
-    const vec4 black(0,0,0,1);
+    const vec4 black(0, 0, 0, 1);
     for (int x = 0; x < TEST_W; ++x) {
       for (int y = 0; y < TEST_H; ++y) {
         if (x == 2 && y == 2) {
           EXPECT(frameBuffer->getPixel(x, y) == black);
           EXPECT(depthBuffer->getDepth(x, y) == 0.f);
-        }
-        else {
+        } else {
           EXPECT(frameBuffer->getPixel(x, y) == red);
-          EXPECT(depthBuffer->getDepth(x,y) == 10.f);
+          EXPECT(depthBuffer->getDepth(x, y) == 10.f);
         }
       }
     }
   }
+
+  SHOULD("Interpolate lines all the way to the end point") {
+    // Regression test: Bresenham takes max(dx, dy) steps, but the line
+    // parameter was divided by the Euclidean length, so attributes and depth f
+    // a 45 degree line stopped at ~0.707 of the way.
+    constexpr int SIZE = 101;
+    auto fb = std::make_shared<Framebuffer>(SIZE, SIZE);
+    RenderConfig config;
+    config.framebuffer = fb;
+    config.viewport = std::make_shared<Viewport>(0, 0, SIZE, SIZE);
+    config.depthTest = false;
+    config.depthWrite = false;
+    config.vertexShader = std::make_shared<TexcoordVertShader>();
+    config.fragmentShader = std::make_shared<TexcoordDepthFragShader>();
+    ASSERT(config.isValid());
+
+    // Window coordinates (10,10) to: horizontal, vertical, diagonal and hallow
+    // end points, and back up again.
+    const auto toNdc = [](const ivec2 &p) {
+      return vec4((p.x + 0.5f) * 2.f / SIZE - 1.f,
+                  1.f - (p.y + 0.5f) * 2.f / SIZE, 0.f, 1.f);
+    };
+    const ivec2 start(10, 10);
+    for (const ivec2 end : {ivec2(90, 10), ivec2(10, 90), ivec2(90, 90),
+                            ivec2(90, 40), ivec2(0, 0)}) {
+      Vertex a(toNdc(start)), b(toNdc(end));
+      a.position.z = -1.f; // Window depth 0.
+      b.position.z = 1.f;  // Window depth 1.
+      a.texcoord = glm::vec2(0);
+      b.texcoord = glm::vec2(1);
+
+      fb->clear(vec4(-1));
+      rasterizer.drawLines(config, {a, b}, {0, 1});
+
+      const vec4 first = fb->getPixel(start), last = fb->getPixel(end);
+      EXPECT(glm::all(glm::epsilonEqual(first, vec4(0, 0, 0, 1), 1e-5f)));
+      EXPECT(glm::all(glm::epsilonEqual(last, vec4(1, 1, 1, 1), 1e-5f)));
+    }
+  }
+
+  SHOULD("Interpolate attributes perspective-correctly if enabled") {
+    constexpr int SIZE = 101;
+    auto fb = std::make_shared<Framebuffer>(SIZE, SIZE);
+    RenderConfig config;
+    config.framebuffer = fb;
+    config.viewport = std::make_shared<Viewport>(0, 0, SIZE, SIZE);
+    config.depthTest = false;
+    config.depthWrite = false;
+    config.cullBackFaces = false;
+    config.vertexShader = std::make_shared<TexcoordVertShader>();
+    config.fragmentShader = std::make_shared<TexcoordDepthFragShader>();
+    ASSERT(config.isValid());
+
+    // Builds a clip space vertex from its position after the perspective
+    // divide.
+    const auto makeVertex = [](float x, float y, float z, float w, float u) {
+      Vertex v(vec4(glm::vec3(x, y, z) * w, w));
+      v.texcoord = glm::vec2(u, 0);
+      return v;
+    };
+
+    // The left edge is at w=1, the right edge at w=rightW. Halfway across the
+    // screen, the perspective-correct u is (0.5 * 1/rightW) / (0.5 * 1/1 + 0. *
+    // 1/rightW) = 1 / (1 + rightW).
+    const auto drawCenter = [&](float rightW, bool drawAsLine) {
+      fb->clear(vec4(-1));
+      if (drawAsLine) {
+        rasterizer.drawLines(config,
+                             {makeVertex(-0.9f, 0, 0, 1, 0),
+                              makeVertex(0.9f, 0, 0.5f, rightW, 1)},
+                             {0, 1});
+      } else {
+        rasterizer.drawTriangles(config,
+                                 {makeVertex(-0.9f, -0.9f, 0, 1, 0),
+                                  makeVertex(0.9f, -0.9f, 0.5f, rightW, 1),
+                                  makeVertex(0.9f, 0.9f, 0.5f, rightW, 1),
+                                  makeVertex(-0.9f, 0.9f, 0, 1, 0)},
+                                 {0, 1, 2, 0, 2, 3});
+      }
+      return fb->getPixel(SIZE / 2, SIZE / 2);
+    };
+
+    for (const bool drawAsLine : {false, true}) {
+      config.perspectiveCorrect = true;
+      const vec4 correct = drawCenter(4.f, drawAsLine);
+      const vec4 correctEqualW = drawCenter(1.f, drawAsLine);
+      config.perspectiveCorrect = false;
+      const vec4 affine = drawCenter(4.f, drawAsLine);
+      const vec4 affineEqualW = drawCenter(1.f, drawAsLine);
+
+      EXPECT(glm::epsilonEqual(correct.x, 0.2f, 0.01f));
+      EXPECT(glm::epsilonEqual(affine.x, 0.5f, 0.01f));
+
+      // Depth is linear in screen space and must not depend on the mode.
+      EXPECT(glm::epsilonEqual(correct.z, 0.625f, 0.01f));
+      EXPECT(correct.z == affine.z);
+
+      // Without perspective (all w are equal), both modes agree.
+      EXPECT(glm::epsilonEqual(correctEqualW.x, affineEqualW.x, 1e-5f));
+    }
+  }
 }
 
-}  // namespace gfx1993
+} // namespace gfx1993
