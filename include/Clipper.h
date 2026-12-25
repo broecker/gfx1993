@@ -8,8 +8,6 @@
 
 namespace gfx1993 {
 
-class ThreadPool;
-
 class Clipper {
 public:
   struct Plane {
@@ -50,13 +48,11 @@ public:
 
   TrianglePrimitiveList clipTriangles(TrianglePrimitiveList triangles) const;
 
-  // Clips triangles plane-by-plane, parallelizing the per-plane work across
-  // `pool`. The caller owns the pool (typically the owning Rasterizer's
-  // single shared ThreadPool) so that all of a Rasterizer's parallel work
-  // shares one set of worker threads.
-  TrianglePrimitiveList
-  clipTrianglesToNdc(TrianglePrimitiveList triangles,
-                     ThreadPool &pool) const;
+  // Clips the triangle (a, b, c) against all planes and appends what is left of
+  // it to `out`: nothing if it is outside, the triangle itself if it is fully
+  // inside, and one or more smaller triangles otherwise.
+  void clipTriangleToNdc(const VertexOut &a, const VertexOut &b,
+                         const VertexOut &c, TrianglePrimitiveList &out) const;
 
   void toggleDebug() const { debugColorClips = !debugColorClips; }
 

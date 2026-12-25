@@ -21,10 +21,10 @@
 #define GFX1993_SHADER_VARYING_COUNT 4
 
 // Rasterizer::threadPool is the single gfx1993::ThreadPool shared by every
-// parallel stage below plus triangle-vs-plane clipping
-// (Clipper::clipTrianglesToNdc) -- one set of worker threads for the whole
-// rasterizer, instead of each stage spinning up its own. Points are still
-// processed serially; testing showed no performance increase.
+// parallel stage below -- one set of worker threads for the whole rasterizer,
+// instead of each stage spinning up its own. Points are still processed
+// serially; testing showed no performance increase. So is triangle clipping,
+// which has little to do for triangles that are not cut.
 
 // If set, uses the shared thread pool to transform vertices into clip space;
 // i.e. it runs the Vertex Shader in parallel.

@@ -350,28 +350,21 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
         transformVertices(vertices, renderConfig.vertexShader);
   }
 
-  // Primitive assembly.
-  TrianglePrimitiveList triangles;
-  {
-    GFX1993_ZONE_N("rasterize.tris.assembly");
-
-    // https://www.gamasutra.com/view/news/168577/Indepth_Software_rasterizer_and_triangle_clipping.php
-    // https://fgiesen.wordpress.com/2011/07/05/a-trip-through-the-graphics-pipeline-2011-part-5/
-    for (size_t i = 0; i < indices.size(); i += 3) {
-      const VertexOut &a = transformedVertices[indices[i + 0]];
-      const VertexOut &b = transformedVertices[indices[i + 1]];
-      const VertexOut &c = transformedVertices[indices[i + 2]];
-      triangles.push_back(TrianglePrimitive(a, b, c));
-    }
-  }
-
-  // At this point all triangles are in clip space [-1 .. 1] and can be clipped
-  // to NDC.
+  // Primitive assembly and clipping. This happens on the calling thread: it is
+  // cheap for the triangles that are not cut, and most draws are too small to
+  // be worth waking the pool.
+  // https://www.gamasutra.com/view/news/168577/Indepth_Software_rasterizer_and_triangle_clipping.php
+  // https://fgiesen.wordpress.com/2011/07/05/a-trip-through-the-graphics-pipeline-2011-part-5/
   TrianglePrimitiveList clipped;
+  clipped.reserve(indices.size() / 3);
   IndexList trianglesToDraw;
   {
     GFX1993_ZONE_N("rasterize.tris.clip");
-    clipped = clipper.clipTrianglesToNdc(std::move(triangles), threadPool);
+    for (size_t i = 0; i < indices.size(); i += 3) {
+      clipper.clipTriangleToNdc(transformedVertices[indices[i + 0]],
+                                transformedVertices[indices[i + 1]],
+                                transformedVertices[indices[i + 2]], clipped);
+    }
 
     // Perspective divide
     for (size_t i = 0; i < clipped.size(); ++i) {
