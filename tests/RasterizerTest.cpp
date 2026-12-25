@@ -611,6 +611,78 @@ GTEST("Rasterizer Test") {
       EXPECT(glm::epsilonEqual(correctEqualW.x, affineEqualW.x, 1e-5f));
     }
   }
+
+  SHOULD("Not shade triangle fragments that fail the depth test") {
+    class CountingFragShader : public FragmentShader {
+    public:
+      Fragment shadeSingle(const ShadingGeometry &in) override {
+        ++count;
+        return Fragment{in.color};
+      }
+      int count = 0;
+    };
+
+    RenderConfig config;
+    config.framebuffer = std::make_shared<Framebuffer>(TEST_W, TEST_H);
+    config.depthbuffer = std::make_shared<Depthbuffer>(TEST_W, TEST_H);
+    config.viewport = std::make_shared<Viewport>(0, 0, TEST_W, TEST_H);
+    config.cullBackFaces = false;
+    config.vertexShader = std::make_shared<TestVertShader>();
+    auto shader = std::make_shared<CountingFragShader>();
+    config.fragmentShader = shader;
+
+    const VertexList vertices{Vertex(vec4(-1, -1, 0, 1)),
+                              Vertex(vec4(1, -1, 0, 1)),
+                              Vertex(vec4(1, 1, 0, 1))};
+
+    // The triangle is at depth 0.5, behind everything drawn so far.
+    config.depthbuffer->clear(0.25f);
+    rasterizer.resetDebugInfo();
+    rasterizer.drawTriangles(config, vertices, {0, 1, 2});
+    const auto &counts = rasterizer.getDebugInfo().triangles;
+    EXPECT(shader->count == 0);
+    EXPECT(counts.fragmentsDrawn == 0u);
+    EXPECT(counts.fragmentsDiscarded > 0u);
+
+    // Without the depth test, the same fragments are drawn.
+    const auto covered = counts.fragmentsDiscarded;
+    config.depthTest = false;
+    rasterizer.resetDebugInfo();
+    rasterizer.drawTriangles(config, vertices, {0, 1, 2});
+    EXPECT(shader->count == static_cast<int>(covered));
+    EXPECT(counts.fragmentsDrawn == covered);
+  }
+
+  SHOULD("Use the current matrices for every draw") {
+    // Both on the calling thread and spread across the pool.
+    for (const size_t vertexCount :
+         {size_t{1}, size_t{GFX1993_PARALLEL_TRANSFORM_MIN_VERTICES}}) {
+      auto transform = std::make_shared<DefaultVertexTransform>();
+      transform->viewMatrix = transform->projectionMatrix = glm::mat4(1.f);
+
+      RenderConfig config;
+      config.framebuffer = std::make_shared<Framebuffer>(TEST_W, TEST_H);
+      config.viewport = std::make_shared<Viewport>(0, 0, TEST_W, TEST_H);
+      config.vertexShader = transform;
+      config.fragmentShader = std::make_shared<TestFragShader>();
+
+      const vec4 black(0, 0, 0, 1), white(1);
+      const VertexList vertices(vertexCount, Vertex(vec4(0, 0, 0, 1), white));
+      const auto drawAt = [&](float x) {
+        config.framebuffer->clear(black);
+        transform->modelMatrix =
+            glm::translate(glm::mat4(1.f), glm::vec3(x, 0, 0));
+        rasterizer.drawPoints(config, vertices, {0});
+      };
+
+      drawAt(-0.75f);
+      EXPECT(config.framebuffer->getPixel(0, 2) == white);
+      EXPECT(config.framebuffer->getPixel(3, 2) == black);
+      drawAt(0.75f);
+      EXPECT(config.framebuffer->getPixel(0, 2) == black);
+      EXPECT(config.framebuffer->getPixel(3, 2) == white);
+    }
+  }
 }
 
 } // namespace gfx1993

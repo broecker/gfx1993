@@ -524,6 +524,39 @@ SHOULD("Discard triangle if behind w=0 plane") {
 
   EXPECT(clipped.empty());
 }
+
+SHOULD("Clip single triangles to NDC") {
+  const Clipper clipper;
+  const auto clip = [&](const vec3 &a, const vec3 &b, const vec3 &c) {
+    TrianglePrimitiveList out;
+    clipper.clipTriangleToNdc(VertexOut{.clipPosition = vec4(a, 1)},
+                              VertexOut{.clipPosition = vec4(b, 1)},
+                              VertexOut{.clipPosition = vec4(c, 1)}, out);
+    return out;
+  };
+
+  // Fully inside: kept as it is.
+  const auto inside = clip(vec3(0), vec3(0.5, 0, 0), vec3(0, 0.5, 0));
+  ASSERT(inside.size() == 1);
+  EXPECT(inside[0].a.clipPosition == vec4(0, 0, 0, 1));
+  EXPECT(inside[0].b.clipPosition == vec4(0.5, 0, 0, 1));
+  EXPECT(inside[0].c.clipPosition == vec4(0, 0.5, 0, 1));
+
+  // Fully outside a single plane.
+  EXPECT(clip(vec3(2, 0, 0), vec3(3, 0, 0), vec3(2, 1, 0)).empty());
+
+  // Outside, but not all vertices are outside of the same plane.
+  EXPECT(clip(vec3(2.5, 0, 0), vec3(0, 2.5, 0), vec3(3, 3, 0)).empty());
+
+  // Cut by the right plane into a quad, i.e. two triangles.
+  const auto cut = clip(vec3(0, -0.5, 0), vec3(2, 0, 0), vec3(0, 0.5, 0));
+  ASSERT(cut.size() == 2);
+  for (const auto &t : cut) {
+    for (const VertexOut *v : {&t.a, &t.b, &t.c}) {
+      EXPECT(v->clipPosition.x <= 1.f);
+    }
+  }
+}
 }
 ;
 

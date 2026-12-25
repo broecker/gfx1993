@@ -1,6 +1,9 @@
 #include <GUnit.h>
+
+#include <cstring>
 #include <glm/ext.hpp>
 #include <glm/glm.hpp>
+#include <new>
 
 #include "Pipeline.h"
 
@@ -151,6 +154,22 @@ SHOULD("Interpolate shading geometries") {
   EXPECT(c.color == vec4(1, 0, 0, 1));
   EXPECT(c.texcoord == vec2(0.5, 0));
   EXPECT(c.depth == 0.5f);
+}
+
+SHOULD("Start with zeroed varyings") {
+  // On top of memory that is not zero.
+  alignas(VertexOut) unsigned char vertexMemory[sizeof(VertexOut)];
+  std::memset(vertexMemory, 0xff, sizeof(vertexMemory));
+  const VertexOut *vertex = new (vertexMemory) VertexOut;
+
+  alignas(ShadingGeometry) unsigned char sgeoMemory[sizeof(ShadingGeometry)];
+  std::memset(sgeoMemory, 0xff, sizeof(sgeoMemory));
+  const ShadingGeometry *sgeo = new (sgeoMemory) ShadingGeometry;
+
+  for (int i = 0; i < GFX1993_SHADER_VARYING_COUNT; ++i) {
+    EXPECT(vertex->varying[i] == vec4(0));
+    EXPECT(sgeo->varying[i] == vec4(0));
+  }
 }
 }
 ;

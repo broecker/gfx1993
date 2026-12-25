@@ -14,6 +14,11 @@ class VertexShader {
 public:
   virtual ~VertexShader() = default;
 
+  // Called once per draw, on the calling thread, before any transformSingle().
+  // Compute anything here that is the same for all vertices.
+  virtual void beginDraw() {}
+
+  // May be called from several threads at once.
   virtual VertexOut transformSingle(const Vertex &in) = 0;
 
   // for STL algorithms
@@ -28,7 +33,15 @@ public:
   glm::mat4 viewMatrix;
   glm::mat4 projectionMatrix;
 
+  // Combines the matrices. Subclasses that override this must call it too, and
+  // code that calls transformSingle() itself must call this after changing a
+  // matrix.
+  void beginDraw() override;
+
   VertexOut transformSingle(const Vertex &in) override;
+
+private:
+  glm::mat4 modelViewProjectionMatrix = glm::mat4(1.f);
 };
 
 // Base class for shading fragments. This shader is called once the fragment

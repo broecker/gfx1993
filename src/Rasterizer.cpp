@@ -138,20 +138,24 @@ VertexOutList Rasterizer::transformVertices(
   assert(vertexShader);
   VertexOutList out(vertices.size());
 
+  vertexShader->beginDraw();
+
 #if GFX1993_PARALLEL_TRANSFORM
-  threadPool.parallelFor(
-      vertices.size(), [&](size_t /*worker*/, size_t begin, size_t end) {
-        GFX1993_ZONE_N("rasterize.transform.worker");
-        for (size_t i = begin; i < end; ++i) {
-          out[i] = vertexShader->transformSingle(vertices[i]);
-        }
-      });
-#else
+  if (vertices.size() >= GFX1993_PARALLEL_TRANSFORM_MIN_VERTICES) {
+    threadPool.parallelFor(
+        vertices.size(), [&](size_t /*worker*/, size_t begin, size_t end) {
+          GFX1993_ZONE_N("rasterize.transform.worker");
+          for (size_t i = begin; i < end; ++i) {
+            out[i] = vertexShader->transformSingle(vertices[i]);
+          }
+        });
+    return out;
+  }
+#endif
   std::transform(vertices.begin(), vertices.end(), out.begin(),
                  [&vertexShader](const auto &v) {
                    return vertexShader->transformSingle(v);
                  });
-#endif
   return out;
 }
 
@@ -350,28 +354,21 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
         transformVertices(vertices, renderConfig.vertexShader);
   }
 
-  // Primitive assembly.
-  TrianglePrimitiveList triangles;
-  {
-    GFX1993_ZONE_N("rasterize.tris.assembly");
-
-    // https://www.gamasutra.com/view/news/168577/Indepth_Software_rasterizer_and_triangle_clipping.php
-    // https://fgiesen.wordpress.com/2011/07/05/a-trip-through-the-graphics-pipeline-2011-part-5/
-    for (size_t i = 0; i < indices.size(); i += 3) {
-      const VertexOut &a = transformedVertices[indices[i + 0]];
-      const VertexOut &b = transformedVertices[indices[i + 1]];
-      const VertexOut &c = transformedVertices[indices[i + 2]];
-      triangles.push_back(TrianglePrimitive(a, b, c));
-    }
-  }
-
-  // At this point all triangles are in clip space [-1 .. 1] and can be clipped
-  // to NDC.
+  // Primitive assembly and clipping. This happens on the calling thread: it is
+  // cheap for the triangles that are not cut, and most draws are too small to
+  // be worth waking the pool.
+  // https://www.gamasutra.com/view/news/168577/Indepth_Software_rasterizer_and_triangle_clipping.php
+  // https://fgiesen.wordpress.com/2011/07/05/a-trip-through-the-graphics-pipeline-2011-part-5/
   TrianglePrimitiveList clipped;
+  clipped.reserve(indices.size() / 3);
   IndexList trianglesToDraw;
   {
     GFX1993_ZONE_N("rasterize.tris.clip");
-    clipped = clipper.clipTrianglesToNdc(std::move(triangles), threadPool);
+    for (size_t i = 0; i < indices.size(); i += 3) {
+      clipper.clipTriangleToNdc(transformedVertices[indices[i + 0]],
+                                transformedVertices[indices[i + 1]],
+                                transformedVertices[indices[i + 2]], clipped);
+    }
 
     // Perspective divide
     for (size_t i = 0; i < clipped.size(); ++i) {
@@ -604,45 +601,59 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
   {
     GFX1993_ZONE_N("rasterize.tris.shade.fill");
 
+    const bool testDepth = renderConfig.depthbuffer && renderConfig.depthTest;
+
     auto shadeTriangleRow = [&](int y, uint32_t &fragmentsDrawn,
                                 uint32_t &fragmentsDiscarded) {
-      for (int x = min.x; x <= max.x; ++x) {
-        // position
-        ivec2 p(x, y);
+      // The edge functions at the start of the row; each changes by a constant
+      // from one pixel to the next.
+      const ivec2 start(min.x, y);
+      int w0 = pointInHalfspace(b, c, start);
+      int w1 = pointInHalfspace(c, a, start);
+      int w2 = pointInHalfspace(a, b, start);
 
-        int w0 = pointInHalfspace(b, c, p);
-        int w1 = pointInHalfspace(c, a, p);
-        int w2 = pointInHalfspace(a, b, p);
+      bool entered = false;
+      for (int x = min.x; x <= max.x;
+           ++x, w0 += b.y - c.y, w1 += c.y - a.y, w2 += a.y - b.y) {
+        if (orientation * w0 < 0 || orientation * w1 < 0 ||
+            orientation * w2 < 0) {
+          // A triangle is convex: once a row has left it, it won't return.
+          if (entered) {
+            break;
+          }
+          continue;
+        }
+        entered = true;
 
         // determine barycentric coords
-        vec3 lambda;
-        float w = (float)(w0 + w1 + w2);
-
-        lambda.x = (float)w0 / w;
-        lambda.y = (float)w1 / w;
-        lambda.z = (float)w2 / w;
+        const float w = (float)(w0 + w1 + w2);
+        const vec3 lambda((float)w0 / w, (float)w1 / w, (float)w2 / w);
 
         // calculate depth here
-        float z = lambda.x * posA_win.z + lambda.y * posB_win.z +
-                  lambda.z * posC_win.z;
+        const float z = lambda.x * posA_win.z + lambda.y * posB_win.z +
+                        lambda.z * posC_win.z;
 
-        if (orientation * w0 >= 0 && orientation * w1 >= 0 &&
-            orientation * w2 >= 0) {
+        // Test the depth before interpolating the attributes, which costs far
+        // more than the test.
+        const ivec2 p(x, y);
+        if (testDepth && !renderConfig.depthbuffer->isVisible(p, z)) {
+          ++fragmentsDiscarded;
+          continue;
+        }
 
-          vec3 weights = lambda;
-          if (renderConfig.perspectiveCorrect) {
-            weights *= vec3(t.a.invW, t.b.invW, t.c.invW);
-          }
+        vec3 weights = lambda;
+        if (renderConfig.perspectiveCorrect) {
+          weights *= vec3(t.a.invW, t.b.invW, t.c.invW);
+        }
 
-          ShadingGeometry sgeo = t.rasterize(weights);
-          sgeo.windowCoord = p;
-          sgeo.depth = z;
+        ShadingGeometry sgeo = t.rasterize(weights);
+        sgeo.windowCoord = p;
+        sgeo.depth = z;
 
-          if (drawFragment(renderConfig, sgeo)) {
-            ++fragmentsDrawn;
-          } else {
-            ++fragmentsDiscarded;
-          }
+        if (drawFragment(renderConfig, sgeo)) {
+          ++fragmentsDrawn;
+        } else {
+          ++fragmentsDiscarded;
         }
       }
     };
