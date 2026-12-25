@@ -1,12 +1,12 @@
 #include "Framebuffer.h"
 
+#include <algorithm>
+
 namespace gfx1993 {
 Framebuffer::Framebuffer(unsigned int w, unsigned int h) : width(w), height(h), data(w*h) {}
 
 void Framebuffer::clear(const glm::vec4 &c) {
-  for (unsigned int i = 0; i < width * height; ++i) {
-    data[i] = c;
-  }
+  std::fill(data.begin(), data.end(), c);
 }
 
 void Framebuffer::plot(unsigned int x, unsigned int y, const glm::vec4 &c) {
