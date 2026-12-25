@@ -1,6 +1,7 @@
 #include "Depthbuffer.h"
 #include "config.h"
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 
@@ -12,12 +13,10 @@ Depthbuffer::Depthbuffer(unsigned int w, unsigned int h) : width(w), height(h),
 }
 
 void Depthbuffer::clear(float depth) {
-  for (unsigned int i = 0; i < width * height; ++i) {
-    data[i] = depth;
+  std::fill(data.begin(), data.end(), depth);
 #if GFX1993_DEPTHBUFFER_LOG_WRITES
-    depthWrites[i] = 0;
+  std::fill(depthWrites.begin(), depthWrites.end(), 0);
 #endif
-  }
 }
 
 bool Depthbuffer::conditionalPlot(const glm::vec3 &pos) {
