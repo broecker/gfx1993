@@ -138,20 +138,24 @@ VertexOutList Rasterizer::transformVertices(
   assert(vertexShader);
   VertexOutList out(vertices.size());
 
+  vertexShader->beginDraw();
+
 #if GFX1993_PARALLEL_TRANSFORM
-  threadPool.parallelFor(
-      vertices.size(), [&](size_t /*worker*/, size_t begin, size_t end) {
-        GFX1993_ZONE_N("rasterize.transform.worker");
-        for (size_t i = begin; i < end; ++i) {
-          out[i] = vertexShader->transformSingle(vertices[i]);
-        }
-      });
-#else
+  if (vertices.size() >= GFX1993_PARALLEL_TRANSFORM_MIN_VERTICES) {
+    threadPool.parallelFor(
+        vertices.size(), [&](size_t /*worker*/, size_t begin, size_t end) {
+          GFX1993_ZONE_N("rasterize.transform.worker");
+          for (size_t i = begin; i < end; ++i) {
+            out[i] = vertexShader->transformSingle(vertices[i]);
+          }
+        });
+    return out;
+  }
+#endif
   std::transform(vertices.begin(), vertices.end(), out.begin(),
                  [&vertexShader](const auto &v) {
                    return vertexShader->transformSingle(v);
                  });
-#endif
   return out;
 }
 

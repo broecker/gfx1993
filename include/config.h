@@ -28,7 +28,12 @@
 
 // If set, uses the shared thread pool to transform vertices into clip space;
 // i.e. it runs the Vertex Shader in parallel.
+// Waking the pool costs more than transforming a few thousand vertices, so
+// smaller draws run on the calling thread. Override with -D to tune.
 #define GFX1993_PARALLEL_TRANSFORM 1
+#ifndef GFX1993_PARALLEL_TRANSFORM_MIN_VERTICES
+#define GFX1993_PARALLEL_TRANSFORM_MIN_VERTICES 8192
+#endif
 
 // If set, uses the shared thread pool to shade the screen-filling quad.
 #define GFX1993_PARALLEL_SHADE_SCREENQUAD 1

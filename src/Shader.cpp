@@ -7,8 +7,11 @@ using glm::vec4;
 
 namespace gfx1993 {
 
+void DefaultVertexTransform::beginDraw() {
+  modelViewProjectionMatrix = projectionMatrix * viewMatrix * modelMatrix;
+}
+
 VertexOut DefaultVertexTransform::transformSingle(const Vertex &in) {
-  mat4 modelViewProjectionMatrix = projectionMatrix * viewMatrix * modelMatrix;
   // mat3 normalMatrix =
   // glm::inverse(glm::transpose(glm::mat3(modelViewMatrix)));
 

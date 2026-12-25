@@ -652,6 +652,37 @@ GTEST("Rasterizer Test") {
     EXPECT(shader->count == static_cast<int>(covered));
     EXPECT(counts.fragmentsDrawn == covered);
   }
+
+  SHOULD("Use the current matrices for every draw") {
+    // Both on the calling thread and spread across the pool.
+    for (const size_t vertexCount :
+         {size_t{1}, size_t{GFX1993_PARALLEL_TRANSFORM_MIN_VERTICES}}) {
+      auto transform = std::make_shared<DefaultVertexTransform>();
+      transform->viewMatrix = transform->projectionMatrix = glm::mat4(1.f);
+
+      RenderConfig config;
+      config.framebuffer = std::make_shared<Framebuffer>(TEST_W, TEST_H);
+      config.viewport = std::make_shared<Viewport>(0, 0, TEST_W, TEST_H);
+      config.vertexShader = transform;
+      config.fragmentShader = std::make_shared<TestFragShader>();
+
+      const vec4 black(0, 0, 0, 1), white(1);
+      const VertexList vertices(vertexCount, Vertex(vec4(0, 0, 0, 1), white));
+      const auto drawAt = [&](float x) {
+        config.framebuffer->clear(black);
+        transform->modelMatrix =
+            glm::translate(glm::mat4(1.f), glm::vec3(x, 0, 0));
+        rasterizer.drawPoints(config, vertices, {0});
+      };
+
+      drawAt(-0.75f);
+      EXPECT(config.framebuffer->getPixel(0, 2) == white);
+      EXPECT(config.framebuffer->getPixel(3, 2) == black);
+      drawAt(0.75f);
+      EXPECT(config.framebuffer->getPixel(0, 2) == black);
+      EXPECT(config.framebuffer->getPixel(3, 2) == white);
+    }
+  }
 }
 
 } // namespace gfx1993
