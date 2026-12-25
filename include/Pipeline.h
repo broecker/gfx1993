@@ -62,7 +62,10 @@ struct VertexOut {
 
   // User/custom-defined varyings that will be interpolated between
   // fragments.
-  glm::vec4 varying[GFX1993_SHADER_VARYING_COUNT];
+  // Zeroed, because they are interpolated whether or not a shader sets them:
+  // leftover memory can hold denormal floats, which are very slow to compute
+  // with.
+  glm::vec4 varying[GFX1993_SHADER_VARYING_COUNT] = {};
 
   // 1 / clip-space W. Filled during the perspective divide.
   float invW = 1.f;
@@ -126,7 +129,7 @@ struct ShadingGeometry {
   glm::ivec2 windowCoord;
   float depth;
 
-  glm::vec4 varying[GFX1993_SHADER_VARYING_COUNT];
+  glm::vec4 varying[GFX1993_SHADER_VARYING_COUNT] = {};
 };
 
 // Linearly interpolates between two ShadingGeometries.
