@@ -604,45 +604,59 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
   {
     GFX1993_ZONE_N("rasterize.tris.shade.fill");
 
+    const bool testDepth = renderConfig.depthbuffer && renderConfig.depthTest;
+
     auto shadeTriangleRow = [&](int y, uint32_t &fragmentsDrawn,
                                 uint32_t &fragmentsDiscarded) {
-      for (int x = min.x; x <= max.x; ++x) {
-        // position
-        ivec2 p(x, y);
+      // The edge functions at the start of the row; each changes by a constant
+      // from one pixel to the next.
+      const ivec2 start(min.x, y);
+      int w0 = pointInHalfspace(b, c, start);
+      int w1 = pointInHalfspace(c, a, start);
+      int w2 = pointInHalfspace(a, b, start);
 
-        int w0 = pointInHalfspace(b, c, p);
-        int w1 = pointInHalfspace(c, a, p);
-        int w2 = pointInHalfspace(a, b, p);
+      bool entered = false;
+      for (int x = min.x; x <= max.x;
+           ++x, w0 += b.y - c.y, w1 += c.y - a.y, w2 += a.y - b.y) {
+        if (orientation * w0 < 0 || orientation * w1 < 0 ||
+            orientation * w2 < 0) {
+          // A triangle is convex: once a row has left it, it won't return.
+          if (entered) {
+            break;
+          }
+          continue;
+        }
+        entered = true;
 
         // determine barycentric coords
-        vec3 lambda;
-        float w = (float)(w0 + w1 + w2);
-
-        lambda.x = (float)w0 / w;
-        lambda.y = (float)w1 / w;
-        lambda.z = (float)w2 / w;
+        const float w = (float)(w0 + w1 + w2);
+        const vec3 lambda((float)w0 / w, (float)w1 / w, (float)w2 / w);
 
         // calculate depth here
-        float z = lambda.x * posA_win.z + lambda.y * posB_win.z +
-                  lambda.z * posC_win.z;
+        const float z = lambda.x * posA_win.z + lambda.y * posB_win.z +
+                        lambda.z * posC_win.z;
 
-        if (orientation * w0 >= 0 && orientation * w1 >= 0 &&
-            orientation * w2 >= 0) {
+        // Test the depth before interpolating the attributes, which costs far
+        // more than the test.
+        const ivec2 p(x, y);
+        if (testDepth && !renderConfig.depthbuffer->isVisible(p, z)) {
+          ++fragmentsDiscarded;
+          continue;
+        }
 
-          vec3 weights = lambda;
-          if (renderConfig.perspectiveCorrect) {
-            weights *= vec3(t.a.invW, t.b.invW, t.c.invW);
-          }
+        vec3 weights = lambda;
+        if (renderConfig.perspectiveCorrect) {
+          weights *= vec3(t.a.invW, t.b.invW, t.c.invW);
+        }
 
-          ShadingGeometry sgeo = t.rasterize(weights);
-          sgeo.windowCoord = p;
-          sgeo.depth = z;
+        ShadingGeometry sgeo = t.rasterize(weights);
+        sgeo.windowCoord = p;
+        sgeo.depth = z;
 
-          if (drawFragment(renderConfig, sgeo)) {
-            ++fragmentsDrawn;
-          } else {
-            ++fragmentsDiscarded;
-          }
+        if (drawFragment(renderConfig, sgeo)) {
+          ++fragmentsDrawn;
+        } else {
+          ++fragmentsDiscarded;
         }
       }
     };

@@ -611,6 +611,47 @@ GTEST("Rasterizer Test") {
       EXPECT(glm::epsilonEqual(correctEqualW.x, affineEqualW.x, 1e-5f));
     }
   }
+
+  SHOULD("Not shade triangle fragments that fail the depth test") {
+    class CountingFragShader : public FragmentShader {
+    public:
+      Fragment shadeSingle(const ShadingGeometry &in) override {
+        ++count;
+        return Fragment{in.color};
+      }
+      int count = 0;
+    };
+
+    RenderConfig config;
+    config.framebuffer = std::make_shared<Framebuffer>(TEST_W, TEST_H);
+    config.depthbuffer = std::make_shared<Depthbuffer>(TEST_W, TEST_H);
+    config.viewport = std::make_shared<Viewport>(0, 0, TEST_W, TEST_H);
+    config.cullBackFaces = false;
+    config.vertexShader = std::make_shared<TestVertShader>();
+    auto shader = std::make_shared<CountingFragShader>();
+    config.fragmentShader = shader;
+
+    const VertexList vertices{Vertex(vec4(-1, -1, 0, 1)),
+                              Vertex(vec4(1, -1, 0, 1)),
+                              Vertex(vec4(1, 1, 0, 1))};
+
+    // The triangle is at depth 0.5, behind everything drawn so far.
+    config.depthbuffer->clear(0.25f);
+    rasterizer.resetDebugInfo();
+    rasterizer.drawTriangles(config, vertices, {0, 1, 2});
+    const auto &counts = rasterizer.getDebugInfo().triangles;
+    EXPECT(shader->count == 0);
+    EXPECT(counts.fragmentsDrawn == 0u);
+    EXPECT(counts.fragmentsDiscarded > 0u);
+
+    // Without the depth test, the same fragments are drawn.
+    const auto covered = counts.fragmentsDiscarded;
+    config.depthTest = false;
+    rasterizer.resetDebugInfo();
+    rasterizer.drawTriangles(config, vertices, {0, 1, 2});
+    EXPECT(shader->count == static_cast<int>(covered));
+    EXPECT(counts.fragmentsDrawn == covered);
+  }
 }
 
 } // namespace gfx1993

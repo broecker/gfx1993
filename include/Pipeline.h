@@ -132,6 +132,31 @@ struct ShadingGeometry {
   glm::vec4 varying[GFX1993_SHADER_VARYING_COUNT] = {};
 };
 
+// Three-way LERP along barycentric coordinates.
+template <typename glm_vec>
+inline glm_vec baryLerp(const glm_vec &a, const glm_vec &b, const glm_vec &c,
+                        const glm::vec3 &bary) {
+  float bsum = bary.x + bary.y + bary.z;
+  return (a * bary.x + b * bary.y + c * bary.z) / bsum;
+}
+
+// Inline, because this runs for every visible fragment.
+inline ShadingGeometry
+TrianglePrimitive::rasterize(const glm::vec3 &bary) const {
+  ShadingGeometry sgeo;
+  sgeo.position =
+      baryLerp(a.worldPosition, b.worldPosition, c.worldPosition, bary);
+  sgeo.normal = baryLerp(a.worldNormal, b.worldNormal, c.worldNormal, bary);
+  sgeo.color = baryLerp(a.color, b.color, c.color, bary);
+  sgeo.texcoord = baryLerp(a.texcoord, b.texcoord, c.texcoord, bary);
+
+  for (int i = 0; i < GFX1993_SHADER_VARYING_COUNT; ++i) {
+    sgeo.varying[i] = baryLerp(a.varying[i], b.varying[i], c.varying[i], bary);
+  }
+  sgeo.surfaceNormal = surfaceNormal;
+  return sgeo;
+}
+
 // Linearly interpolates between two ShadingGeometries.
 ShadingGeometry interpolate(const ShadingGeometry &a, const ShadingGeometry &b,
                             float d);
