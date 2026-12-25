@@ -484,7 +484,7 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
 
   unsigned int positionCounter = 0;
 
-  const int dx = abs(a.x - b.y), sx = a.x < b.x ? 1 : -1;
+  const int dx = abs(a.x - b.x), sx = a.x < b.x ? 1 : -1;
   const int dy = abs(a.y - b.y), sy = a.y < b.y ? 1 : -1;
   // Bresenham takes one step per pixel along the major axis.
   const int stepCount = std::max(dx, dy);
