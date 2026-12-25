@@ -42,6 +42,14 @@ static inline float attributeParameter(const RenderConfig &renderConfig,
   return t * line.b.invW / glm::mix(line.a.invW, line.b.invW, t);
 }
 
+// The pixel that holds a window position inside the viewport. Clipping keeps
+// points that lie exactly on the right or bottom edge (NDC x = 1 or y = -1),
+// which map to one pixel past the last; those belong to the last pixel.
+static inline ivec2 windowPixel(const Viewport &viewport, const vec3 &window) {
+  return glm::clamp(ivec2(window), viewport.origin,
+                    viewport.origin + viewport.size - 1);
+}
+
 } // namespace
 
 #define SAVE_COUNTER(rasterFunction, debugCounter)                             \
@@ -253,8 +261,8 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
         const vec3 posB_win = renderConfig.viewport->calculateWindowCoordinates(
             line.b.clipPosition);
 
-        ivec2 a = ivec2(posA_win);
-        ivec2 b = ivec2(posB_win);
+        ivec2 a = windowPixel(*renderConfig.viewport, posA_win);
+        ivec2 b = windowPixel(*renderConfig.viewport, posB_win);
 
         unsigned int positionCounter = 0;
         int dx = abs(a.x - b.x), sx = a.x < b.x ? 1 : -1;
@@ -476,8 +484,8 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
   const vec3 posB_win =
       renderConfig.viewport->calculateWindowCoordinates(line.b.clipPosition);
 
-  ivec2 a = ivec2(posA_win);
-  ivec2 b = ivec2(posB_win);
+  ivec2 a = windowPixel(*renderConfig.viewport, posA_win);
+  ivec2 b = windowPixel(*renderConfig.viewport, posB_win);
 
   unsigned int positionCounter = 0;
 

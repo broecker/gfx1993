@@ -683,6 +683,46 @@ GTEST("Rasterizer Test") {
       EXPECT(config.framebuffer->getPixel(3, 2) == white);
     }
   }
+
+  SHOULD("Keep lines on the viewport's edges inside it") {
+    // The buffers are larger than the viewport, so that pixels drawn outside
+    // of it can be seen instead of being written past the end of the buffers.
+    constexpr int BUFFER_SIZE = TEST_W + 2;
+    RenderConfig config;
+    config.framebuffer =
+        std::make_shared<Framebuffer>(BUFFER_SIZE, BUFFER_SIZE);
+    config.depthbuffer =
+        std::make_shared<Depthbuffer>(BUFFER_SIZE, BUFFER_SIZE);
+    config.viewport = std::make_shared<Viewport>(0, 0, TEST_W, TEST_H);
+    config.vertexShader = std::make_shared<TestVertShader>();
+    config.fragmentShader = std::make_shared<TestFragShader>();
+
+    const vec4 black(0, 0, 0, 1), white(1);
+    config.framebuffer->clear(black);
+    config.depthbuffer->clear(1.f);
+
+    // Around the border of NDC, and one line that is clipped at the bottom.
+    const VertexList vertices{
+        Vertex(vec4(-1, -1, 0, 1), white), Vertex(vec4(1, -1, 0, 1), white),
+        Vertex(vec4(1, 1, 0, 1), white), Vertex(vec4(-1, 1, 0, 1), white),
+        Vertex(vec4(0, 0, 0, 1), white), Vertex(vec4(0, -3, 0, 1), white)};
+    rasterizer.drawLines(config, vertices, {0, 1, 1, 2, 2, 3, 3, 0, 4, 5});
+
+    for (int y = 0; y < BUFFER_SIZE; ++y) {
+      for (int x = 0; x < BUFFER_SIZE; ++x) {
+        const bool inside = x < TEST_W && y < TEST_H;
+        const bool border =
+            inside && (x == 0 || y == 0 || x == TEST_W - 1 || y == TEST_H - 1);
+        if (border) {
+          EXPECT(config.framebuffer->getPixel(x, y) == white);
+          EXPECT(config.depthbuffer->getDepth(x, y) == 0.5f);
+        } else if (!inside) {
+          EXPECT(config.framebuffer->getPixel(x, y) == black);
+          EXPECT(config.depthbuffer->getDepth(x, y) == 1.f);
+        }
+      }
+    }
+  }
 }
 
 } // namespace gfx1993
