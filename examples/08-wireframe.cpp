@@ -66,7 +66,10 @@ protected:
         std::make_shared<DefaultVertexTransform>();
     renderConfig.fragmentShader = std::make_shared<NormalColorShader>();
 
-    assert(bunny.loadPly("../models/bunny/reconstruction/bun_zipper_res3.ply"));
+    // Don't load inside of an assert; those are compiled out in Release builds.
+    if (!bunny.loadPly("../models/bunny/reconstruction/bun_zipper_res3.ply")) {
+      std::cerr << "Unable to load the bunny model!\n";
+    }
     bunny.transform = glm::scale(glm::vec3(125.f));
     bunny.center();
 
