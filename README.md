@@ -28,6 +28,9 @@ make -j
 make install
 ```
 
+This makes an optimized Release build, with asserts turned off. For debugging,
+pass `-DCMAKE_BUILD_TYPE=Debug` to the first command.
+
 Unit tests can be found under `tests/` and run with `ctest`. Example binaries
 are found in `examples/` and can be run individually.
 

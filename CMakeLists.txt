@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.12.0)
 project(gfx1993 VERSION 0.5.0 LANGUAGES CXX)
 
-set(DEFAULT_BUILD_TYPE "Debug")  
-
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 
 # The examples and tests are built by default only when gfx1993 is the top-level project.
@@ -13,6 +11,15 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(GFX1993_IS_TOP_LEVEL ON)
 else()
     set(GFX1993_IS_TOP_LEVEL OFF)
+endif()
+
+# Build with full optimizations unless asked otherwise. Projects that pull gfx1993 in keep
+# their own build type, and multi-config generators (e.g. Visual Studio, Xcode) choose it at
+# build time instead.
+get_property(GFX1993_IS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(GFX1993_IS_TOP_LEVEL AND NOT GFX1993_IS_MULTI_CONFIG AND NOT CMAKE_BUILD_TYPE)
+    message(STATUS "No build type set, using Release")
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 option(GFX1993_BUILD_EXAMPLES "Build the examples" ${GFX1993_IS_TOP_LEVEL})
 option(GFX1993_BUILD_TESTS "Build the unit tests" ${GFX1993_IS_TOP_LEVEL})
