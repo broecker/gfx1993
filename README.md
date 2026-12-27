@@ -67,7 +67,8 @@ correct index color through triangulation.
 - Add png input/output
 - Add example with BSP tree traversal after disabling depth writes.
 - Add other rasterizers; for example a Span Renderer
-- Implement tile-based rendering (rasterization is already parallelized across triangles, but not tiled)
+- Finish tile-based rendering: `TiledRasterizer` queues draws and draws them by screen tiles in `flush()`, but points
+are still drawn at once, and the vertices of lines are transformed and clipped in the draw call.
 - Add WAD file loading :) 
 - Add Voxel and Voxelspace-like rendering
 - Add portal-based rendering demo
