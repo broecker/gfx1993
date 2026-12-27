@@ -4,6 +4,7 @@
 #include "Framebuffer.h"
 #include "Profiler.h"
 #include "Shader.h"
+#include "TriangleFill.h"
 #include "Viewport.h"
 #include "config.h"
 
@@ -22,35 +23,6 @@ using glm::vec3;
 using glm::vec4;
 
 namespace gfx1993 {
-
-namespace {
-
-// Divides the clip position by w in place. This sets clipPosition.w to 1, so
-// 1/w is kept for perspective-correct interpolation.
-static inline void perspectiveDivide(VertexOut &v) {
-  v.invW = 1.f / v.clipPosition.w;
-  v.clipPosition /= v.clipPosition.w;
-}
-
-// Converts the screen-space parameter t of a point on the line a-b to the
-// parameter used to interpolate the vertex attributes.
-static inline float attributeParameter(const RenderConfig &renderConfig,
-                                       const LinePrimitive &line, float t) {
-  if (!renderConfig.perspectiveCorrect) {
-    return t;
-  }
-  return t * line.b.invW / glm::mix(line.a.invW, line.b.invW, t);
-}
-
-// The pixel that holds a window position inside the viewport. Clipping keeps
-// points that lie exactly on the right or bottom edge (NDC x = 1 or y = -1),
-// which map to one pixel past the last; those belong to the last pixel.
-static inline ivec2 windowPixel(const Viewport &viewport, const vec3 &window) {
-  return glm::clamp(ivec2(window), viewport.origin,
-                    viewport.origin + viewport.size - 1);
-}
-
-} // namespace
 
 #define SAVE_COUNTER(rasterFunction, debugCounter)                             \
   if (rasterFunction) {                                                        \
@@ -224,6 +196,7 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
     }
   }
 
+
   // Rasterization
 #if GFX1993_PARALLEL_LINES
   {
@@ -256,51 +229,16 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
       for (size_t i = begin; i < end; ++i) {
         const LinePrimitive &line = clipped[i];
 
-        const vec3 posA_win = renderConfig.viewport->calculateWindowCoordinates(
-            line.a.clipPosition);
-        const vec3 posB_win = renderConfig.viewport->calculateWindowCoordinates(
-            line.b.clipPosition);
-
-        ivec2 a = windowPixel(*renderConfig.viewport, posA_win);
-        ivec2 b = windowPixel(*renderConfig.viewport, posB_win);
-
-        unsigned int positionCounter = 0;
-        int dx = abs(a.x - b.x), sx = a.x < b.x ? 1 : -1;
-        int dy = abs(a.y - b.y), sy = a.y < b.y ? 1 : -1;
-
-        const int stepCount = std::max(dx, dy);
-        if (stepCount == 0) {
-          // Invalid line;
+        if (!walkLine(renderConfig, line,
+                      [&](const ivec2 &p, float depth, float t) {
+                        ShadingGeometry sgeo = line.rasterize(t);
+                        sgeo.windowCoord = p;
+                        sgeo.depth = depth;
+                        pending.push_back(
+                            {p, depth,
+                             renderConfig.fragmentShader->shadeSingle(sgeo)});
+                      })) {
           continue;
-        }
-
-        int err = (dx > dy ? dx : -dy) / 2, e2;
-
-        for (;;) {
-          float delta = static_cast<float>(positionCounter) / stepCount;
-          float depth = glm::mix(posA_win.z, posB_win.z, delta);
-
-          ShadingGeometry sgeo =
-              line.rasterize(attributeParameter(renderConfig, line, delta));
-          sgeo.windowCoord = a;
-          sgeo.depth = depth;
-
-          pending.push_back(
-              {a, depth, renderConfig.fragmentShader->shadeSingle(sgeo)});
-
-          // 'Core' Bresenham algorithm.
-          if (a.x == b.x && a.y == b.y)
-            break;
-          e2 = err;
-          if (e2 > -dx) {
-            err -= dy;
-            a.x += sx;
-          }
-          if (e2 < dy) {
-            err += dx;
-            a.y += sy;
-          }
-          ++positionCounter;
         }
         ++linesDrawn;
       }
@@ -422,17 +360,8 @@ void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig,
   auto shadeScreenQuadRow = [&](int y, uint32_t &fragmentsDrawn,
                                 uint32_t &fragmentsDiscarded) {
     for (int x = 0; x < renderConfig.viewport->size.x; ++x) {
-      ShadingGeometry sgeo;
-      sgeo.color = vec4(1);
-      sgeo.normal = vec3(0);
-      sgeo.windowCoord = glm::ivec2(x, y) + renderConfig.viewport->origin;
-      sgeo.depth = depth;
-
-      vec2 pos = vec2(x, y) / vec2(renderConfig.viewport->size.x,
-                                   renderConfig.viewport->size.y);
-      sgeo.position = vec3(pos, 0.0);
-      sgeo.texcoord = pos;
-
+      const ShadingGeometry sgeo =
+          screenQuadGeometry(*renderConfig.viewport, ivec2(x, y), depth);
       if (drawFragment(renderConfig, sgeo)) {
         ++fragmentsDrawn;
       } else {
@@ -533,13 +462,6 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
   debugInfo.lines.drawn++;
 }
 
-// Finds which part of the half-space of line a-b point c is in (positive or
-// negative)
-static inline int pointInHalfspace(const glm::ivec2 &a, const glm::ivec2 &b,
-                                   const glm::ivec2 &c) {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
 // Parameter-based rasterization of triangles. It calculates the screen-space
 // bounding box of the triangle, then checks every contained pixel whether it's
 // in the triangle or not. If the fragment is inside, it proceeds to the depth
@@ -549,31 +471,13 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
   assert(renderConfig.fragmentShader);
   GFX1993_ZONE_N("rasterize.tris.shade");
 
-  using namespace glm;
-
-  const vec3 posA_win =
-      renderConfig.viewport->calculateWindowCoordinates(t.a.clipPosition);
-  const vec3 posB_win =
-      renderConfig.viewport->calculateWindowCoordinates(t.b.clipPosition);
-  const vec3 posC_win =
-      renderConfig.viewport->calculateWindowCoordinates(t.c.clipPosition);
-
-  // three window/screen coordinates
-  ivec2 a = ivec2(posA_win);
-  ivec2 b = ivec2(posB_win);
-  ivec2 c = ivec2(posC_win);
-
-  // calculate bounds
-  ivec2 min, max;
-  min.x = glm::min(a.x, glm::min(b.x, c.x));
-  min.y = glm::min(a.y, glm::min(b.y, c.y));
-  max.x = glm::max(a.x, glm::max(b.x, c.x));
-  max.y = glm::max(a.y, glm::max(b.y, c.y));
-
-  // clip against screen coords
-  min = glm::max(renderConfig.viewport->origin, min);
-  max = glm::min(
-      renderConfig.viewport->origin + renderConfig.viewport->size - 1, max);
+  TriangleSetup setup(
+      renderConfig.viewport->calculateWindowCoordinates(t.a.clipPosition),
+      renderConfig.viewport->calculateWindowCoordinates(t.b.clipPosition),
+      renderConfig.viewport->calculateWindowCoordinates(t.c.clipPosition));
+  setup.clip(renderConfig.viewport->origin,
+             renderConfig.viewport->origin + renderConfig.viewport->size - 1);
+  const ivec2 min = setup.min, max = setup.max;
 
   if (renderConfig.drawTriangleBounds && renderConfig.framebuffer) {
     GFX1993_ZONE_N("rasterize.tris.shade.bbox");
@@ -594,76 +498,24 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
     }
   }
 
-  // Inside a triangle, all three edge functions share the sign of its signed
-  // area: <= 0 for one screen-space winding, >= 0 for the other. Back faces
-  // were already culled in drawTriangles() if requested, so accept either
-  // winding here. Zero-area triangles cover no pixels (and their barycentric
-  // weights below would divide by zero).
-  const int area = pointInHalfspace(a, b, c);
-  if (area == 0) {
+  // Zero-area triangles cover no pixels.
+  if (setup.orientation == 0) {
     return;
   }
-  const int orientation = area < 0 ? -1 : 1;
 
   // Rasterize -- loop over the screen-space bounding box.
   {
     GFX1993_ZONE_N("rasterize.tris.shade.fill");
 
-    const bool testDepth = renderConfig.depthbuffer && renderConfig.depthTest;
-
     auto shadeTriangleRow = [&](int y, uint32_t &fragmentsDrawn,
                                 uint32_t &fragmentsDiscarded) {
-      // The edge functions at the start of the row; each changes by a constant
-      // from one pixel to the next.
-      const ivec2 start(min.x, y);
-      int w0 = pointInHalfspace(b, c, start);
-      int w1 = pointInHalfspace(c, a, start);
-      int w2 = pointInHalfspace(a, b, start);
-
-      bool entered = false;
-      for (int x = min.x; x <= max.x;
-           ++x, w0 += b.y - c.y, w1 += c.y - a.y, w2 += a.y - b.y) {
-        if (orientation * w0 < 0 || orientation * w1 < 0 ||
-            orientation * w2 < 0) {
-          // A triangle is convex: once a row has left it, it won't return.
-          if (entered) {
-            break;
-          }
-          continue;
-        }
-        entered = true;
-
-        // determine barycentric coords
-        const float w = (float)(w0 + w1 + w2);
-        const vec3 lambda((float)w0 / w, (float)w1 / w, (float)w2 / w);
-
-        // calculate depth here
-        const float z = lambda.x * posA_win.z + lambda.y * posB_win.z +
-                        lambda.z * posC_win.z;
-
-        // Test the depth before interpolating the attributes, which costs far
-        // more than the test.
-        const ivec2 p(x, y);
-        if (testDepth && !renderConfig.depthbuffer->isVisible(p, z)) {
-          ++fragmentsDiscarded;
-          continue;
-        }
-
-        vec3 weights = lambda;
-        if (renderConfig.perspectiveCorrect) {
-          weights *= vec3(t.a.invW, t.b.invW, t.c.invW);
-        }
-
-        ShadingGeometry sgeo = t.rasterize(weights);
-        sgeo.windowCoord = p;
-        sgeo.depth = z;
-
-        if (drawFragment(renderConfig, sgeo)) {
-          ++fragmentsDrawn;
-        } else {
-          ++fragmentsDiscarded;
-        }
-      }
+      fillTriangleRow(
+          renderConfig, setup, y,
+          [&t]() -> const TrianglePrimitive & { return t; },
+          [&](const ShadingGeometry &sgeo) {
+            return drawFragment(renderConfig, sgeo);
+          },
+          fragmentsDrawn, fragmentsDiscarded);
     };
 
     const int rowCount = max.y - min.y + 1;
