@@ -1,7 +1,6 @@
 #include "Texture.h"
 
 #include <cmath>
-#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <memory>
@@ -16,9 +15,9 @@ std::unique_ptr<Texture> Texture::makeFlat(unsigned int width, unsigned int heig
   // Constructor is private so we cannot call make_unique...
   std::unique_ptr<Texture> texture(new Texture(width, height, "Flat"));
 
-  for (unsigned int i = 0; i < width * height; ++i) {
-    texture->data[i] = fillColor;
-  }
+  for (unsigned int y = 0; y < height; ++y)
+    for (unsigned int x = 0; x < width; ++x)
+      texture->setColor(x, y, fillColor);
 
   return texture;
 }
@@ -41,9 +40,9 @@ std::unique_ptr<Texture> Texture::makeCheckerboard(unsigned int width,
       }
 
       if (color == 1) {
-        texture->setTexel(x, y, a);
+        texture->setColor(x, y, a);
       } else {
-        texture->setTexel(x, y, b);
+        texture->setColor(x, y, b);
       }
     }
 
@@ -79,10 +78,12 @@ std::unique_ptr<Texture> Texture::loadPPM(const std::string &filename) {
   std::unique_ptr<Texture> texture(new Texture(width, height, filename));
 
   std::cout << "[Texture] " << width << "x" << height << "; setting data.\n";
-  for (int i = 0; i < width * height; ++i) {
-    int r, g, b;
-    file >> r >> g >> b;
-    texture->data[i] = glm::vec4(glm::vec3(r, g, b) / (float)maxVal, 1);
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      int r, g, b;
+      file >> r >> g >> b;
+      texture->setColor(x, y, glm::vec4(glm::vec3(r, g, b) / (float)maxVal, 1));
+    }
   }
 
   std::cout << "[Texture] Loaded successfully.\n";
@@ -96,7 +97,9 @@ std::unique_ptr<Texture> Texture::fromVec4s(unsigned int width, unsigned int hei
   }
 
   std::unique_ptr<Texture> texture(new Texture(width, height, "Raw"));
-  memcpy(reinterpret_cast<void*>(&texture->data[0]), &data[0], sizeof(glm::vec4)*width*height);
+  for (unsigned int y = 0; y < height; ++y)
+    for (unsigned int x = 0; x < width; ++x)
+      texture->setColor(x, y, data[x + size_t(y) * width]);
 
   return texture;
 }
@@ -109,25 +112,28 @@ std::unique_ptr<Texture> Texture::perlinNoise(unsigned int width, unsigned int h
       double x = static_cast<double>(w) / width;
       double y = static_cast<double>(h) / height;
 
-      texture->setTexel(w, h, glm::vec4(glm::perlin(glm::vec3(x * scale.x, y * scale.y, 0.f))));
+      texture->setColor(w, h, glm::vec4(glm::perlin(glm::vec3(x * scale.x, y * scale.y, 0.f))));
     }
   }
   return texture;
 }
 
-std::unique_ptr<Texture8> Texture8::fromBytes(unsigned int width, unsigned int height,
-                                              std::shared_ptr<const uint8_t> rgba) {
+std::unique_ptr<Texture> Texture::fromBytes(unsigned int width, unsigned int height,
+                                            std::shared_ptr<const uint8_t> rgba) {
   if (!rgba || width == 0 || height == 0) {
     std::cerr << "[Texture] no pixels for a texture of " << width << "x" << height << "!\n";
     return nullptr;
   }
-  return std::unique_ptr<Texture8>(new Texture8(width, height, std::move(rgba)));
+  static_assert(sizeof(glm::u8vec4) == 4 && alignof(glm::u8vec4) == 1);
+  // The same pixels, seen as texels; `rgba` still keeps them alive.
+  const auto* first = reinterpret_cast<const glm::u8vec4*>(rgba.get());
+  return std::unique_ptr<Texture>(new Texture(
+      width, height, "Bytes", std::shared_ptr<const glm::u8vec4>(std::move(rgba), first)));
 }
 
 std::unique_ptr<HeightMap> HeightMap::makeFlat(unsigned int x, unsigned int z) {
   std::unique_ptr<HeightMap> heightmap(new HeightMap(x, z, "Flat"));
   float fill = 0.f;
-  heightmap->data.resize(x*z, fill);
   heightmap->maxHeight = heightmap->minHeight = fill;
   return heightmap;
 }
