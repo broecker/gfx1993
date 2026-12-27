@@ -557,6 +557,20 @@ SHOULD("Clip single triangles to NDC") {
     }
   }
 }
+
+SHOULD("Tell which planes a position is outside of") {
+  const Clipper clipper;
+  const auto outside = [&](const vec3 &p) {
+    return clipper.outsidePlanes(vec4(p, 1));
+  };
+  EXPECT(outside(vec3(0)) == 0u);
+  const unsigned int right = outside(vec3(2, 0, 0)),
+                     above = outside(vec3(0, 2, 0));
+  EXPECT(right != 0u);
+  EXPECT(above != 0u);
+  EXPECT((right & above) == 0u);
+  EXPECT(outside(vec3(2, 2, 0)) == (right | above));
+}
 }
 ;
 

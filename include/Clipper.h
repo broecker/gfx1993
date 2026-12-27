@@ -54,6 +54,19 @@ public:
   void clipTriangleToNdc(const VertexOut &a, const VertexOut &b,
                          const VertexOut &c, TrianglePrimitiveList &out) const;
 
+  // One bit for every plane that the clip-space position is outside of. A
+  // triangle is fully outside if its corners share a bit, and fully inside if
+  // none has any: clipTriangleToNdc() makes the same distinction.
+  inline unsigned int outsidePlanes(const glm::vec4 &clipPosition) const {
+    unsigned int mask = 0;
+    for (size_t i = 0; i < planes.size(); ++i) {
+      if (!(planes[i].distance(clipPosition) >= 0)) {
+        mask |= 1u << i;
+      }
+    }
+    return mask;
+  }
+
   void toggleDebug() const { debugColorClips = !debugColorClips; }
 
 private:
