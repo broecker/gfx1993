@@ -158,6 +158,40 @@ SHOULD("Repeat image coordinates vertically") {
   EXPECT(tex->getTexel(ivec2(0, 3), Texture::REPEAT) == G);
 }
 
+SHOULD("Round colors to 8 bits and clamp them") {
+  auto tex = Texture::fromVec4s(2, 1, {vec4(-1, 0.5, 2, 1), vec4(0.2, 0.499 / 255, 0.501 / 255, 0)});
+  EXPECT(tex->getTexel(ivec2(0)) == vec4(0, 128 / 255.f, 1, 1));
+  EXPECT(tex->getTexel(ivec2(1, 0)) == vec4(51 / 255.f, 0, 1 / 255.f, 0));
+}
+
+SHOULD("Read shared pixels in place") {
+  constexpr int w = 16, h = 4;
+  std::shared_ptr<uint8_t> bytes(new uint8_t[w * h * 4], std::default_delete<uint8_t[]>());
+  std::vector<vec4> colors(w * h);
+  for (int i = 0; i < w * h * 4; ++i) {
+    bytes.get()[i] = static_cast<uint8_t>(i); // every value from 0 to 255
+    colors[i / 4][i % 4] = i / 255.f;
+  }
+  auto shared = Texture::fromBytes(w, h, bytes);
+  auto copied = Texture::fromVec4s(w, h, colors);
+  ASSERT(shared.get() != nullptr);
+
+  bool same = true;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      same &= shared->getTexel(ivec2(x, y)) == colors[x + y * w];
+      same &= copied->getTexel(ivec2(x, y)) == colors[x + y * w];
+    }
+  EXPECT(same);
+
+  bytes.get()[0] = 255;
+  EXPECT(shared->getTexel(ivec2(0)).x == 1.f);
+}
+
+SHOULD("Return nullptr for shared pixels that are missing") {
+  EXPECT(Texture::fromBytes(4, 4, nullptr).get() == nullptr);
+}
+
 SHOULD("Perlin noise output is repeatable") {
   auto tex = Texture::perlinNoise(32, 32);
   ASSERT(tex.get() != nullptr);
