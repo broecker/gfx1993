@@ -229,6 +229,14 @@ GTEST("Tiled drawing") {
     EXPECT_TRUE(
         drawsInFlush([&] { r.drawTriangles(config, vertices, triangle); }));
     EXPECT_TRUE(drawsInFlush([&] { r.drawLines(config, vertices, {0, 3}); }));
+    EXPECT_TRUE(drawsInFlush([&] { r.drawScreenFillingQuad(config); }));
+    EXPECT_TRUE(drawsInFlush([&] { r.clearBuffers(config, vec4(1)); }));
+    EXPECT_TRUE(drawsInFlush([&] {
+      r.drawPixels(config, [fb = t.framebuffer](const glm::ivec2 &first,
+                                                const glm::ivec2 &last) {
+        fb->clear(vec4(1), first, last);
+      });
+    }));
   }
 }
 

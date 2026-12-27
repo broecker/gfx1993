@@ -52,7 +52,7 @@ struct BinnedTriangle {
 
 // A recorded draw call.
 struct Draw {
-  enum Kind { Triangles, Lines } kind;
+  enum Kind { Triangles, Lines, ScreenQuad, Pixels } kind;
   RenderConfig config; // its shaders and viewport are copies
 
   // Triangles. The caller keeps the vertices and indices alive.
@@ -63,6 +63,8 @@ struct Draw {
   VertexPosition *positions = nullptr;
 
   LinePrimitiveList lines; // clipped, and divided by w
+  float depth = 0.f;       // of the quad
+  Rasterizer::PixelFunction pixels;
 };
 
 // A range of a draw's primitives, sorted into tiles.
@@ -333,13 +335,14 @@ struct TiledRasterizer::Queue {
       draws[i].config = {};
       draws[i].transformed.clear();
       draws[i].lines.clear();
+      draws[i].pixels = nullptr;
     }
     drawCount = batchCount = 0;
   }
 };
 
 struct TiledRasterizer::Counts {
-  FragmentCounts triangles, lines;
+  FragmentCounts triangles, lines, screenQuad;
 };
 
 TiledRasterizer::TiledRasterizer() : queue(std::make_unique<Queue>()) {}
@@ -420,20 +423,42 @@ void TiledRasterizer::drawTriangles(const RenderConfig &renderConfig,
 
 void TiledRasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig,
                                             float depth) {
-  flush();
-  Rasterizer::drawScreenFillingQuad(renderConfig, depth);
+  RenderConfig config;
+  if (!copyForQueue(renderConfig, config)) {
+    flush();
+    Rasterizer::drawScreenFillingQuad(renderConfig, depth);
+    return;
+  }
+  debugInfo.screenFillingQuad.processed++;
+  debugInfo.screenFillingQuad.drawn++;
+  queue->add(Draw::ScreenQuad, std::move(config)).depth = depth;
 }
 
 void TiledRasterizer::clearBuffers(const RenderConfig &renderConfig,
                                    const glm::vec4 &clearColor) const {
-  flush();
-  Rasterizer::clearBuffers(renderConfig, clearColor);
+  setBufferSize(renderConfig);
+  RenderConfig whole;
+  whole.framebuffer = renderConfig.framebuffer;
+  whole.depthbuffer = renderConfig.depthbuffer;
+  whole.viewport = std::make_shared<Viewport>(ivec2(0), queue->size);
+  drawPixels(whole, [framebuffer = whole.framebuffer,
+                     depthbuffer = whole.depthbuffer,
+                     clearColor](const ivec2 &first, const ivec2 &last) {
+    if (framebuffer) {
+      framebuffer->clear(clearColor, first, last);
+    }
+    if (depthbuffer) {
+      depthbuffer->clear(std::numeric_limits<float>::max(), first, last);
+    }
+  });
 }
 
 void TiledRasterizer::drawPixels(const RenderConfig &renderConfig,
                                  const PixelFunction &fn) const {
-  flush();
-  Rasterizer::drawPixels(renderConfig, fn);
+  setBufferSize(renderConfig);
+  RenderConfig config;
+  config.viewport = std::make_shared<Viewport>(*renderConfig.viewport);
+  queue->add(Draw::Pixels, std::move(config)).pixels = fn;
 }
 
 void TiledRasterizer::flush() const {
@@ -542,10 +567,12 @@ void TiledRasterizer::drawTiles() const {
         drawTile(tile, counts);
         perWorkerCounts[worker].triangles.add(counts.triangles);
         perWorkerCounts[worker].lines.add(counts.lines);
+        perWorkerCounts[worker].screenQuad.add(counts.screenQuad);
       });
   for (const Counts &c : perWorkerCounts) {
     c.triangles.addTo(debugInfo.triangles);
     c.lines.addTo(debugInfo.lines);
+    c.screenQuad.addTo(debugInfo.screenFillingQuad);
   }
 }
 
@@ -577,6 +604,17 @@ void TiledRasterizer::drawTile(size_t tile, Counts &counts) const {
         drawLinePart(d.config, d.lines[batch.items[i]], first, last, drawPixel,
                      counts.lines);
       }
+      break;
+    case Draw::ScreenQuad:
+      for (int y = first.y; y <= last.y; ++y) {
+        for (int x = first.x; x <= last.x; ++x) {
+          counts.screenQuad.add(drawPixel(screenQuadGeometry(
+              viewport, ivec2(x, y) - viewport.origin, d.depth)));
+        }
+      }
+      break;
+    case Draw::Pixels:
+      d.pixels(first, last);
       break;
     }
   }

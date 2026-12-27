@@ -22,9 +22,8 @@ namespace gfx1993 {
 // - call flush() before it reads the frame or depth buffer, or writes to them
 //   itself, except with clearBuffers() and drawPixels().
 //
-// Only triangles and lines are queued so far. Everything else, triangles with
-// drawTriangleBounds, and draws with a fragment shader that has no snapshot()
-// are drawn at once, after everything recorded before them.
+// Points, draws with drawTriangleBounds, and draws with a fragment shader that
+// has no snapshot() are drawn at once, after everything recorded before them.
 class TiledRasterizer : public Rasterizer {
 public:
   TiledRasterizer();
@@ -43,9 +42,12 @@ public:
   void drawScreenFillingQuad(const RenderConfig &renderConfig,
                              float depth = 0.f) override;
 
+  // In its turn between the draws, and by all threads.
   void clearBuffers(const RenderConfig &renderConfig,
                     const glm::vec4 &clearColor) const override;
 
+  // The rectangles are tiles, in their turn between the draws and from several
+  // threads at once. `fn` is copied, and called by flush().
   void drawPixels(const RenderConfig &renderConfig,
                   const PixelFunction &fn) const override;
 
