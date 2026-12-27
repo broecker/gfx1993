@@ -17,6 +17,8 @@ public:
   virtual ~Depthbuffer() = default;
 
   virtual void clear(float depth);
+  // Only the rectangle between two pixels inside the buffer, both included.
+  void clear(float depth, const glm::ivec2 &first, const glm::ivec2 &last);
   inline void clear() {
     clear(std::numeric_limits<float>::max());
   }
