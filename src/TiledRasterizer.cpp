@@ -52,20 +52,23 @@ struct BinnedTriangle {
 
 // A recorded draw call.
 struct Draw {
+  enum Kind { Triangles, Lines } kind;
   RenderConfig config; // its shaders and viewport are copies
 
-  // The caller keeps the vertices and indices alive.
+  // Triangles. The caller keeps the vertices and indices alive.
   const VertexList *vertices = nullptr;
   const IndexList *indices = nullptr;
   VertexOutList transformed; // during the call, if it had to be then
   VertexOut *out = nullptr;  // the transformed vertices
   VertexPosition *positions = nullptr;
+
+  LinePrimitiveList lines; // clipped, and divided by w
 };
 
-// A range of a draw's triangles, sorted into tiles.
+// A range of a draw's primitives, sorted into tiles.
 struct Batch {
   const Draw *draw = nullptr;
-  size_t begin = 0, end = 0; // of the draw's indices
+  size_t begin = 0, end = 0; // of the draw's indices, or its lines
 
   std::vector<BinnedTriangle> triangles;
   TrianglePrimitiveList cut;
@@ -208,6 +211,24 @@ void sortTriangles(Batch &batch, const TileGrid &grid) {
            });
 }
 
+void sortLines(Batch &batch, const TileGrid &grid) {
+  const Viewport &viewport = *batch.draw->config.viewport;
+  const LinePrimitiveList &lines = batch.draw->lines;
+  const auto pixelOf = [&](const VertexOut &v) {
+    return windowPixel(viewport,
+                       viewport.calculateWindowCoordinates(v.clipPosition));
+  };
+  // walkLine() draws nothing if both ends are on the same pixel.
+  for (const LinePrimitive &line : lines) {
+    batch.drawn += pixelOf(line.a) != pixelOf(line.b);
+  }
+  fillBins(batch, grid, lines.size(), [&](size_t i, ivec2 &min, ivec2 &max) {
+    const ivec2 a = pixelOf(lines[i].a), b = pixelOf(lines[i].b);
+    min = glm::min(a, b);
+    max = a == b ? min - 1 : glm::max(a, b);
+  });
+}
+
 struct FragmentCounts {
   uint32_t drawn = 0, discarded = 0;
 
@@ -255,6 +276,22 @@ void drawTrianglePart(const Batch &batch, const BinnedTriangle &t,
   }
 }
 
+// Draws the part of a line that is between two pixels.
+template <typename DrawPixel>
+void drawLinePart(const RenderConfig &config, const LinePrimitive &line,
+                  const ivec2 &first, const ivec2 &last, DrawPixel &&drawPixel,
+                  FragmentCounts &counts) {
+  walkLine(config, line, [&](const ivec2 &p, float depth, float t) {
+    if (p.x < first.x || p.y < first.y || p.x > last.x || p.y > last.y) {
+      return;
+    }
+    ShadingGeometry sgeo = line.rasterize(t);
+    sgeo.windowCoord = p;
+    sgeo.depth = depth;
+    counts.add(drawPixel(sgeo));
+  });
+}
+
 } // namespace
 
 struct TiledRasterizer::Queue {
@@ -267,11 +304,12 @@ struct TiledRasterizer::Queue {
   std::vector<VertexOut> out; // of all draws, one after the other
   std::vector<VertexPosition> positions;
 
-  Draw &add(RenderConfig &&config) {
+  Draw &add(Draw::Kind kind, RenderConfig &&config) {
     if (drawCount == draws.size()) {
       draws.emplace_back();
     }
     Draw &d = draws[drawCount++];
+    d.kind = kind;
     d.config = std::move(config);
     return d;
   }
@@ -294,13 +332,14 @@ struct TiledRasterizer::Queue {
     for (size_t i = 0; i < drawCount; ++i) {
       draws[i].config = {};
       draws[i].transformed.clear();
+      draws[i].lines.clear();
     }
     drawCount = batchCount = 0;
   }
 };
 
 struct TiledRasterizer::Counts {
-  FragmentCounts triangles;
+  FragmentCounts triangles, lines;
 };
 
 TiledRasterizer::TiledRasterizer() : queue(std::make_unique<Queue>()) {}
@@ -345,8 +384,16 @@ void TiledRasterizer::drawPoints(const RenderConfig &renderConfig,
 void TiledRasterizer::drawLines(const RenderConfig &renderConfig,
                                 const VertexList &vertices,
                                 const IndexList &indices) const {
-  flush();
-  Rasterizer::drawLines(renderConfig, vertices, indices);
+  RenderConfig config;
+  if (indices.size() % 2 == 1 || !copyForQueue(renderConfig, config)) {
+    flush();
+    Rasterizer::drawLines(renderConfig, vertices, indices);
+    return;
+  }
+  GFX1993_ZONE_N("rasterize.lines.record");
+  debugInfo.lines.processed++;
+  queue->add(Draw::Lines, std::move(config)).lines =
+      assembleLines(renderConfig, vertices, indices);
 }
 
 void TiledRasterizer::drawTriangles(const RenderConfig &renderConfig,
@@ -361,7 +408,7 @@ void TiledRasterizer::drawTriangles(const RenderConfig &renderConfig,
   GFX1993_ZONE_N("rasterize.tris.record");
   debugInfo.triangles.processed++;
   config.vertexShader = usableSnapshot(*renderConfig.vertexShader);
-  Draw &d = queue->add(std::move(config));
+  Draw &d = queue->add(Draw::Triangles, std::move(config));
   d.vertices = &vertices;
   d.indices = &indices;
   if (d.config.vertexShader) {
@@ -404,7 +451,9 @@ void TiledRasterizer::transformQueuedVertices() const {
   Queue &q = *queue;
   size_t vertexCount = 0;
   for (size_t i = 0; i < q.drawCount; ++i) {
-    vertexCount += q.draws[i].vertices->size();
+    if (q.draws[i].kind == Draw::Triangles) {
+      vertexCount += q.draws[i].vertices->size();
+    }
   }
   if (q.positions.size() < vertexCount) {
     q.out.resize(vertexCount);
@@ -419,6 +468,9 @@ void TiledRasterizer::transformQueuedVertices() const {
   vertexCount = 0;
   for (size_t i = 0; i < q.drawCount; ++i) {
     Draw &d = q.draws[i];
+    if (d.kind != Draw::Triangles) {
+      continue;
+    }
     d.out = d.config.vertexShader ? q.out.data() + vertexCount
                                   : d.transformed.data();
     d.positions = q.positions.data() + vertexCount;
@@ -446,6 +498,10 @@ void TiledRasterizer::sortIntoTiles() const {
   Queue &q = *queue;
   for (size_t i = 0; i < q.drawCount; ++i) {
     const Draw &d = q.draws[i];
+    if (d.kind != Draw::Triangles) {
+      q.addBatch(d, 0, d.lines.size());
+      continue;
+    }
     const size_t count = d.indices->size() / 3 * 3;
     for (size_t t = 0; t < count; t += 3 * kBatchSize) {
       q.addBatch(d, t, std::min(t + 3 * kBatchSize, count));
@@ -456,14 +512,22 @@ void TiledRasterizer::sortIntoTiles() const {
   threadPool.parallelTasks(q.batchCount, [&](size_t, size_t task) {
     GFX1993_ZONE_N("rasterize.flush.sort");
     Batch &batch = q.batches[task];
-    clipTriangles(batch, clipper);
-    sortTriangles(batch, grid);
+    if (batch.draw->kind == Draw::Triangles) {
+      clipTriangles(batch, clipper);
+      sortTriangles(batch, grid);
+    } else if (batch.draw->kind == Draw::Lines) {
+      sortLines(batch, grid); // They are clipped already.
+    }
   });
 
   for (size_t i = 0; i < q.batchCount; ++i) {
     const Batch &b = q.batches[i];
-    debugInfo.triangles.drawn += b.drawn;
-    debugInfo.triangles.backfaceCulled += b.culled;
+    if (b.draw->kind == Draw::Triangles) {
+      debugInfo.triangles.drawn += b.drawn;
+      debugInfo.triangles.backfaceCulled += b.culled;
+    } else if (b.draw->kind == Draw::Lines) {
+      debugInfo.lines.drawn += b.drawn;
+    }
   }
 }
 
@@ -477,9 +541,11 @@ void TiledRasterizer::drawTiles() const {
         Counts counts;
         drawTile(tile, counts);
         perWorkerCounts[worker].triangles.add(counts.triangles);
+        perWorkerCounts[worker].lines.add(counts.lines);
       });
   for (const Counts &c : perWorkerCounts) {
     c.triangles.addTo(debugInfo.triangles);
+    c.lines.addTo(debugInfo.lines);
   }
 }
 
@@ -499,9 +565,19 @@ void TiledRasterizer::drawTile(size_t tile, Counts &counts) const {
     const auto drawPixel = [&](const ShadingGeometry &sgeo) {
       return drawFragment(d.config, sgeo);
     };
-    for (uint32_t i = batch.starts[tile]; i < batch.starts[tile + 1]; ++i) {
-      drawTrianglePart(batch, batch.triangles[batch.items[i]], first, last,
-                       drawPixel, counts.triangles);
+    switch (d.kind) {
+    case Draw::Triangles:
+      for (uint32_t i = batch.starts[tile]; i < batch.starts[tile + 1]; ++i) {
+        drawTrianglePart(batch, batch.triangles[batch.items[i]], first, last,
+                         drawPixel, counts.triangles);
+      }
+      break;
+    case Draw::Lines:
+      for (uint32_t i = batch.starts[tile]; i < batch.starts[tile + 1]; ++i) {
+        drawLinePart(d.config, d.lines[batch.items[i]], first, last, drawPixel,
+                     counts.lines);
+      }
+      break;
     }
   }
 }

@@ -228,6 +228,7 @@ GTEST("Tiled drawing") {
     };
     EXPECT_TRUE(
         drawsInFlush([&] { r.drawTriangles(config, vertices, triangle); }));
+    EXPECT_TRUE(drawsInFlush([&] { r.drawLines(config, vertices, {0, 3}); }));
   }
 }
 

@@ -22,7 +22,7 @@ namespace gfx1993 {
 // - call flush() before it reads the frame or depth buffer, or writes to them
 //   itself, except with clearBuffers() and drawPixels().
 //
-// Only triangles are queued so far. Everything else, triangles with
+// Only triangles and lines are queued so far. Everything else, triangles with
 // drawTriangleBounds, and draws with a fragment shader that has no snapshot()
 // are drawn at once, after everything recorded before them.
 class TiledRasterizer : public Rasterizer {
