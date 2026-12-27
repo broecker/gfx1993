@@ -145,23 +145,9 @@ static inline bool insideClipSpace(const VertexOut &v) {
          v.clipPosition.z >= -1 && v.clipPosition.z <= 1;
 }
 
-void Rasterizer::drawLines(const RenderConfig &renderConfig,
-                           const VertexList &vertices,
-                           const IndexList &indices) const {
-  if (!renderConfig.isValid()) {
-    std::cerr << "Invalid render configuration!\n";
-    return;
-  }
-
-  if (indices.size() % 2 == 1) {
-    std::cerr << "Invalid indices; expected an even number, got: "
-              << indices.size() << std::endl;
-    return;
-  }
-
-  GFX1993_ZONE_N("rasterize.lines");
-  debugInfo.lines.processed++;
-
+LinePrimitiveList Rasterizer::assembleLines(const RenderConfig &renderConfig,
+                                            const VertexList &vertices,
+                                            const IndexList &indices) const {
   // Vertex transformation
   VertexOutList transformedVertices;
   transformedVertices.reserve(vertices.size());
@@ -195,7 +181,28 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
       perspectiveDivide(line.b);
     }
   }
+  return clipped;
+}
 
+void Rasterizer::drawLines(const RenderConfig &renderConfig,
+                           const VertexList &vertices,
+                           const IndexList &indices) const {
+  if (!renderConfig.isValid()) {
+    std::cerr << "Invalid render configuration!\n";
+    return;
+  }
+
+  if (indices.size() % 2 == 1) {
+    std::cerr << "Invalid indices; expected an even number, got: "
+              << indices.size() << std::endl;
+    return;
+  }
+
+  GFX1993_ZONE_N("rasterize.lines");
+  debugInfo.lines.processed++;
+
+  const LinePrimitiveList clipped =
+      assembleLines(renderConfig, vertices, indices);
 
   // Rasterization
 #if GFX1993_PARALLEL_LINES
@@ -398,6 +405,18 @@ void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig,
   debugInfo.screenFillingQuad.fragmentsDrawn += fragmentsDrawn;
   debugInfo.screenFillingQuad.fragmentsDiscarded += fragmentsDiscarded;
 #endif
+}
+
+void Rasterizer::clearBuffers(const RenderConfig &renderConfig,
+                              const glm::vec4 &clearColor) const {
+  RenderConfig config = renderConfig;
+  config.clearBuffers(clearColor);
+}
+
+void Rasterizer::drawPixels(const RenderConfig &renderConfig,
+                            const PixelFunction &fn) const {
+  const Viewport &viewport = *renderConfig.viewport;
+  fn(viewport.origin, viewport.origin + viewport.size - 1);
 }
 
 // Bresenham line drawing
