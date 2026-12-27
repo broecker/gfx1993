@@ -39,6 +39,12 @@ public:
   void parallelFor(size_t count,
                     const std::function<void(size_t worker, size_t begin, size_t end)> &fn);
 
+  // Invokes `fn(worker, task)` once for every task in [0, count), blocking
+  // until all are done. Workers take the next task as they become free, so
+  // tasks may differ in size. They are started in ascending order.
+  void parallelTasks(size_t count,
+                     const std::function<void(size_t worker, size_t task)> &fn);
+
 private:
   void workerLoop(size_t workerIndex);
 

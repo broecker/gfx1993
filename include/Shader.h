@@ -18,6 +18,13 @@ public:
   // Compute anything here that is the same for all vertices.
   virtual void beginDraw() {}
 
+  // A copy of this shader as it is now, for a rasterizer that runs the shader
+  // after the draw call has returned (queued mode). Null (the default): there
+  // is none, and the vertices are transformed during the call. A subclass has
+  // to override this again: a copy of another type than the shader's own isn't
+  // used.
+  virtual std::shared_ptr<VertexShader> snapshot() const { return nullptr; }
+
   // May be called from several threads at once.
   virtual VertexOut transformSingle(const Vertex &in) = 0;
 
@@ -38,6 +45,10 @@ public:
   // matrix.
   void beginDraw() override;
 
+  std::shared_ptr<VertexShader> snapshot() const override {
+    return std::make_shared<DefaultVertexTransform>(*this);
+  }
+
   VertexOut transformSingle(const Vertex &in) override;
 
 private:
@@ -50,19 +61,32 @@ class FragmentShader {
 public:
   virtual ~FragmentShader() = default;
 
+  // May be called from several threads at once.
   virtual Fragment shadeSingle(const ShadingGeometry &in) = 0;
+
+  // As VertexShader::snapshot(). Null (the default): draws with this shader
+  // can't be queued, and are drawn during the call.
+  virtual std::shared_ptr<FragmentShader> snapshot() const { return nullptr; }
 };
 
 // Shades all fragments as the geometry's unlit color vertex attribute.
 class InputColorShader : public FragmentShader {
 public:
   Fragment shadeSingle(const ShadingGeometry &in) override;
+
+  std::shared_ptr<FragmentShader> snapshot() const override {
+    return std::make_shared<InputColorShader>(*this);
+  }
 };
 
 // Shades all fragments as the underlying normal in world coordinates.
 class NormalColorShader : public FragmentShader {
 public:
   Fragment shadeSingle(const ShadingGeometry &in) override;
+
+  std::shared_ptr<FragmentShader> snapshot() const override {
+    return std::make_shared<NormalColorShader>(*this);
+  }
 };
 
 // Shades all fragments in a single, constant color.
@@ -71,6 +95,10 @@ public:
   SingleColorShader(const glm::vec4 initialColor) : color(initialColor) {}
 
   Fragment shadeSingle(const ShadingGeometry &in) override;
+
+  std::shared_ptr<FragmentShader> snapshot() const override {
+    return std::make_shared<SingleColorShader>(*this);
+  }
 
   inline void setColor(const glm::vec4 &color) { this->color = color; }
 
@@ -83,6 +111,10 @@ public:
   TextureShader(std::shared_ptr<Texture> texture) : mode(Texture::LookupMode::CLAMP), texture(texture) {}
 
   Fragment shadeSingle(const ShadingGeometry &in) override;
+
+  std::shared_ptr<FragmentShader> snapshot() const override {
+    return std::make_shared<TextureShader>(*this);
+  }
 
   inline void setTexture(std::shared_ptr<Texture> tex) {
     texture = tex;
@@ -100,11 +132,19 @@ public:
   Fragment shadeSingle(const ShadingGeometry &in) override {
     return Fragment{glm::vec4(in.texcoord, 0.f, 1.f)};
   }
+
+  std::shared_ptr<FragmentShader> snapshot() const override {
+    return std::make_shared<UVShader>(*this);
+  }
 };
 
 class SkyboxVertexShader : public VertexShader {
 public:
   VertexOut transformSingle(const Vertex &in) override;
+
+  std::shared_ptr<VertexShader> snapshot() const override {
+    return std::make_shared<SkyboxVertexShader>(*this);
+  }
 
   // This needs to be updated after every camera update.
   glm::mat4 inverseViewProjection;
@@ -117,6 +157,10 @@ public:
                        const glm::vec3& ground) : sky(sky), horizon(horizon), ground(ground) {}
 
   Fragment shadeSingle(const ShadingGeometry& in) override;
+
+  std::shared_ptr<FragmentShader> snapshot() const override {
+    return std::make_shared<SkyboxFragmentShader>(*this);
+  }
 
 private:
   glm::vec3 sky, horizon, ground;

@@ -16,6 +16,9 @@ public:
   virtual ~Framebuffer() = default;
 
   virtual void clear(const glm::vec4 &c);
+  // Only the rectangle between two pixels inside the buffer, both included.
+  void clear(const glm::vec4 &c, const glm::ivec2 &first,
+             const glm::ivec2 &last);
 
   inline void plot(const glm::ivec2 &p, const glm::vec4 &c) {
     this->plot(p.x, p.y, c);

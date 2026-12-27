@@ -95,6 +95,7 @@ add_library(gfx1993
     src/Shader.cpp
     src/Texture.cpp
     src/ThreadPool.cpp
+    src/TiledRasterizer.cpp
     src/Viewport.cpp
 )
 

@@ -125,6 +125,25 @@ GTEST("Depthbuffer Test") {
     EXPECT(db.getMaxDepthWrites() == 2);
   }
 
+  SHOULD("Clear only a rectangle") {
+    Depthbuffer db(5, 4);
+    db.clear(9.f);
+    for (int y = 0; y < 4; ++y) {
+      for (int x = 0; x < 5; ++x) {
+        db.plot(x, y, 1.f);
+      }
+    }
+    db.clear(2.f, glm::ivec2(1, 2), glm::ivec2(3, 3));
+
+    for (int y = 0; y < 4; ++y) {
+      for (int x = 0; x < 5; ++x) {
+        const bool inside = x >= 1 && x <= 3 && y >= 2;
+        EXPECT(db.getDepth(x, y) == (inside ? 2.f : 1.f));
+        EXPECT(db.getDepthWrites(x, y) == (inside ? 0 : 1));
+      }
+    }
+  }
+
   SHOULD("Report the smallest depth value currently stored") {
     Depthbuffer db(2, 2);
     db.clear(10.f);

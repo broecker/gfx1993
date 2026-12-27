@@ -723,6 +723,29 @@ GTEST("Rasterizer Test") {
       }
     }
   }
+
+  SHOULD("Clear the buffers and draw pixels in the viewport") {
+    RenderConfig config;
+    config.framebuffer = std::make_shared<Framebuffer>(8, 6);
+    config.depthbuffer = std::make_shared<Depthbuffer>(8, 6);
+    config.viewport = std::make_shared<Viewport>(2, 1, 4, 3);
+
+    config.depthbuffer->clear(0.f);
+    rasterizer.clearBuffers(config, vec4(0.5f));
+    rasterizer.drawPixels(config, [fb = config.framebuffer](const ivec2 &first,
+                                                            const ivec2 &last) {
+      fb->clear(vec4(1), first, last);
+    });
+
+    for (int y = 0; y < 6; ++y) {
+      for (int x = 0; x < 8; ++x) {
+        const bool inside = x >= 2 && x < 6 && y >= 1 && y < 4;
+        EXPECT(config.framebuffer->getPixel(x, y) == vec4(inside ? 1.f : 0.5f));
+        EXPECT(config.depthbuffer->getDepth(x, y) ==
+               std::numeric_limits<float>::max());
+      }
+    }
+  }
 }
 
 } // namespace gfx1993

@@ -29,6 +29,19 @@ GTEST("Framebuffer Test") {
     }
   }
 
+  SHOULD("Clear only a rectangle") {
+    Framebuffer fb(5, 4);
+    fb.clear(vec4(0));
+    fb.clear(vec4(1), ivec2(1, 2), ivec2(3, 3));
+
+    for (int y = 0; y < 4; ++y) {
+      for (int x = 0; x < 5; ++x) {
+        const bool inside = x >= 1 && x <= 3 && y >= 2;
+        EXPECT(fb.getPixel(x, y) == vec4(inside ? 1.f : 0.f));
+      }
+    }
+  }
+
   SHOULD("Plot a pixel at the given coordinates") {
     Framebuffer fb(4, 4);
     fb.clear(vec4(0));

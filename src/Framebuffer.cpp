@@ -9,6 +9,14 @@ void Framebuffer::clear(const glm::vec4 &c) {
   std::fill(data.begin(), data.end(), c);
 }
 
+void Framebuffer::clear(const glm::vec4 &c, const glm::ivec2 &first,
+                        const glm::ivec2 &last) {
+  for (int y = first.y; y <= last.y; ++y) {
+    const auto row = data.begin() + static_cast<size_t>(y) * width;
+    std::fill(row + first.x, row + last.x + 1, c);
+  }
+}
+
 void Framebuffer::plot(unsigned int x, unsigned int y, const glm::vec4 &c) {
   if (x >= 0 && x < width && y >= 0 && y < height) {
     const int index = x + y * width;

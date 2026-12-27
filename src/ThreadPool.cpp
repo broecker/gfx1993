@@ -3,6 +3,7 @@
 #include "Profiler.h"
 
 #include <algorithm>
+#include <atomic>
 #include <string>
 
 namespace gfx1993 {
@@ -98,6 +99,19 @@ void ThreadPool::parallelFor(
   lock.lock();
   doneCv.wait(lock, [&] { return pending == 0; });
   currentFn = nullptr;
+}
+
+void ThreadPool::parallelTasks(
+    size_t count, const std::function<void(size_t worker, size_t task)> &fn) {
+  if (count == 0) {
+    return;
+  }
+  std::atomic<size_t> next{0};
+  parallelFor(workers.size(), [&](size_t worker, size_t, size_t) {
+    for (size_t task; (task = next.fetch_add(1)) < count;) {
+      fn(worker, task);
+    }
+  });
 }
 
 } // namespace gfx1993
