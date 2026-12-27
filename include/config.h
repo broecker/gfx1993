@@ -61,6 +61,15 @@
 // afterwards, in original line order, to avoid racing on shared pixels.
 #define GFX1993_PARALLEL_LINES 1
 
+// TiledRasterizer: the tiles' width and height in pixels, and how many vertices
+// or triangles a thread takes at a time. Override with -D to tune.
+#ifndef GFX1993_TILE_SIZE
+#define GFX1993_TILE_SIZE 64
+#endif
+#ifndef GFX1993_TILED_BATCH_SIZE
+#define GFX1993_TILED_BATCH_SIZE 1024
+#endif
+
 // If enabled, adds another layer to the depth buffer that measures writes to
 // each pixel.
 #define GFX1993_DEPTHBUFFER_LOG_WRITES 1

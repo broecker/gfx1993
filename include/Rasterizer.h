@@ -16,8 +16,9 @@ namespace gfx1993 {
 // framebuffer.
 //
 // It renders in immediate mode: a draw call has drawn everything into the
-// buffers when it returns. Subclasses may work differently, so code that takes
-// any Rasterizer has to call flush() before it reads the buffers.
+// buffers when it returns. TiledRasterizer renders in queued mode instead, so
+// code that takes any Rasterizer has to call flush() before it reads the
+// buffers.
 class Rasterizer {
 public:
   virtual ~Rasterizer() = default;

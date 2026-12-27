@@ -75,6 +75,18 @@ struct TriangleSetup {
     min = glm::max(min, first);
     max = glm::min(max, last);
   }
+
+  // Whether the bounds, once clipped, are fully outside one of the edges.
+  bool missesBounds() const {
+    const auto outside = [&](const glm::ivec2 &p, const glm::ivec2 &q) {
+      // Linear in x and y: the largest value is at a corner.
+      return orientation * pointInHalfspace(p, q, min) < 0 &&
+             orientation * pointInHalfspace(p, q, max) < 0 &&
+             orientation * pointInHalfspace(p, q, {min.x, max.y}) < 0 &&
+             orientation * pointInHalfspace(p, q, {max.x, min.y}) < 0;
+    };
+    return outside(b, c) || outside(c, a) || outside(a, b);
+  }
 };
 
 // Shades one row of a triangle, from setup.min.x to setup.max.x.
