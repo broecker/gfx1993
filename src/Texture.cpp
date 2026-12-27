@@ -115,6 +115,15 @@ std::unique_ptr<Texture> Texture::perlinNoise(unsigned int width, unsigned int h
   return texture;
 }
 
+std::unique_ptr<Texture8> Texture8::fromBytes(unsigned int width, unsigned int height,
+                                              std::shared_ptr<const uint8_t> rgba) {
+  if (!rgba || width == 0 || height == 0) {
+    std::cerr << "[Texture] no pixels for a texture of " << width << "x" << height << "!\n";
+    return nullptr;
+  }
+  return std::unique_ptr<Texture8>(new Texture8(width, height, std::move(rgba)));
+}
+
 std::unique_ptr<HeightMap> HeightMap::makeFlat(unsigned int x, unsigned int z) {
   std::unique_ptr<HeightMap> heightmap(new HeightMap(x, z, "Flat"));
   float fill = 0.f;

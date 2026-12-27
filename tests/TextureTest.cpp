@@ -158,6 +158,38 @@ SHOULD("Repeat image coordinates vertically") {
   EXPECT(tex->getTexel(ivec2(0, 3), Texture::REPEAT) == G);
 }
 
+SHOULD("Look up 8-bit texels as the float texture does") {
+  constexpr int w = 16, h = 8;
+  std::shared_ptr<uint8_t> bytes(new uint8_t[w * h * 4], std::default_delete<uint8_t[]>());
+  std::vector<vec4> floats(w * h);
+  for (int i = 0; i < w * h * 4; ++i) {
+    bytes.get()[i] = static_cast<uint8_t>(i * 7); // every value from 0 to 255
+    floats[i / 4][i % 4] = bytes.get()[i] / 255.f;
+  }
+  auto tex = Texture::fromVec4s(w, h, floats);
+  auto tex8 = Texture8::fromBytes(w, h, bytes);
+  ASSERT(tex8.get() != nullptr);
+
+  bool same = true;
+  for (auto mode : {Texture::CLAMP, Texture::REPEAT}) {
+    for (int y = -10; y < 20; ++y)
+      for (int x = -20; x < 40; ++x) {
+        same &= tex8->getTexel(ivec2(x, y), mode) == tex->getTexel(ivec2(x, y), mode);
+        const vec2 uv(x / 19.f, y / 9.f);
+        same &= tex8->getTexel(uv, mode) == tex->getTexel(uv, mode);
+      }
+  }
+  EXPECT(same);
+
+  // The pixels are shared, not copied.
+  bytes.get()[0] = 255;
+  EXPECT(tex8->getTexel(ivec2(0)).x == 1.f);
+}
+
+SHOULD("Return nullptr for an 8-bit texture without pixels") {
+  EXPECT(Texture8::fromBytes(4, 4, nullptr).get() == nullptr);
+}
+
 SHOULD("Perlin noise output is repeatable") {
   auto tex = Texture::perlinNoise(32, 32);
   ASSERT(tex.get() != nullptr);
