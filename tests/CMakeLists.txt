@@ -37,6 +37,10 @@ add_executable(rasterizer-test RasterizerTest.cpp)
 target_link_libraries(rasterizer-test PRIVATE gfx1993 gunit)
 add_test(NAME rasterizer COMMAND rasterizer-test)
 
+add_executable(threadpool-test ThreadPoolTest.cpp)
+target_link_libraries(threadpool-test PRIVATE gfx1993 gunit)
+add_test(NAME threadpool COMMAND threadpool-test)
+
 add_executable(renderconfig-test RenderConfigTest.cpp)
 target_link_libraries(renderconfig-test PRIVATE gfx1993 gunit)
 add_test(NAME renderconfig COMMAND renderconfig-test)
