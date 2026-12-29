@@ -40,6 +40,17 @@ just the library by default and doesn't download the examples' and tests'
 dependencies. The `GFX1993_BUILD_EXAMPLES` and `GFX1993_BUILD_TESTS` options
 override this either way.
 
+`GFX1993_SHADER_VARYING_COUNT` (4 by default, at least 1) sets how many varying
+`vec4`s are interpolated for every pixel. If your shaders use fewer, lower it to
+draw faster:
+
+```sh
+cmake -B build -S . -DGFX1993_SHADER_VARYING_COUNT=1
+```
+
+A project that includes gfx1993 can set it as a cache variable before
+`add_subdirectory` or `FetchContent_MakeAvailable`.
+
 Dependencies: 
 - glm
 - SDL2
