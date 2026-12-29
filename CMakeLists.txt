@@ -24,6 +24,13 @@ endif()
 option(GFX1993_BUILD_EXAMPLES "Build the examples" ${GFX1993_IS_TOP_LEVEL})
 option(GFX1993_BUILD_TESTS "Build the unit tests" ${GFX1993_IS_TOP_LEVEL})
 
+set(GFX1993_SHADER_VARYING_COUNT 4 CACHE STRING
+    "How many varying vec4s are interpolated for every pixel (at least 1); see include/config.h")
+if(NOT GFX1993_SHADER_VARYING_COUNT MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "GFX1993_SHADER_VARYING_COUNT has to be a number, at least 1; "
+                        "it is '${GFX1993_SHADER_VARYING_COUNT}'")
+endif()
+
 # Compile + link setup
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -O2 -DGLM_ENABLE_EXPERIMENTAL")
 set(CMAKE_CXX_STANDARD 17)
@@ -112,6 +119,10 @@ target_include_directories(gfx1993 PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
     PRIVATE src)
+
+# Public, because it changes the size of the vertex structs.
+target_compile_definitions(gfx1993 PUBLIC
+    GFX1993_SHADER_VARYING_COUNT=${GFX1993_SHADER_VARYING_COUNT})
 
 if(GFX1993_ENABLE_TRACY)
     target_link_libraries(gfx1993 PUBLIC TracyClient)

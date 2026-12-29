@@ -17,8 +17,19 @@
 // Indexlist data types.
 
 
-// How many varying vec4s are supported.
+// How many varying vec4s a vertex shader can hand to a fragment shader, at
+// least 1 (the skybox shaders use one). All of them are interpolated for every
+// pixel, whether or not a shader uses them, so a program that needs fewer
+// draws faster with fewer.
+// Set it with the GFX1993_SHADER_VARYING_COUNT CMake option, not with a -D of
+// your own: it changes the size of VertexOut and ShadingGeometry, so the
+// library and the code using it have to agree.
+#ifndef GFX1993_SHADER_VARYING_COUNT
 #define GFX1993_SHADER_VARYING_COUNT 4
+#endif
+#if GFX1993_SHADER_VARYING_COUNT < 1
+#error "GFX1993_SHADER_VARYING_COUNT has to be at least 1"
+#endif
 
 // Rasterizer::threadPool is the single gfx1993::ThreadPool shared by every
 // parallel stage below -- one set of worker threads for the whole rasterizer,
