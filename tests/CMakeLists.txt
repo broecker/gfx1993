@@ -65,6 +65,10 @@ add_executable(framebuffer-test FramebufferTest.cpp)
 target_link_libraries(framebuffer-test PRIVATE gfx1993 gunit)
 add_test(NAME framebuffer COMMAND framebuffer-test)
 
+add_executable(indexedframebuffer-test IndexedFramebufferTest.cpp)
+target_link_libraries(indexedframebuffer-test PRIVATE gfx1993 gunit)
+add_test(NAME indexedframebuffer COMMAND indexedframebuffer-test)
+
 add_executable(depthbuffer-test DepthbufferTest.cpp)
 target_link_libraries(depthbuffer-test PRIVATE gfx1993 gunit)
 add_test(NAME depthbuffer COMMAND depthbuffer-test)

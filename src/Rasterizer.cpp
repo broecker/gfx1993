@@ -206,7 +206,13 @@ void Rasterizer::drawLines(const RenderConfig &renderConfig,
 
   // Rasterization
 #if GFX1993_PARALLEL_LINES
-  {
+  // An IndexShader writes to the picture itself, so its lines can't be shaded
+  // ahead.
+  if (renderConfig.indexedFramebuffer) {
+    for (const auto &line : clipped) {
+      drawLine(renderConfig, line);
+    }
+  } else {
     GFX1993_ZONE_N("rasterize.lines.draw");
 
     // Unlike the row-partitioned triangle/quad fill, two different lines can
@@ -415,6 +421,12 @@ void Rasterizer::clearBuffers(const RenderConfig &renderConfig,
   config.clearBuffers(clearColor);
 }
 
+void Rasterizer::clearBuffers(const RenderConfig &renderConfig,
+                              uint8_t clearIndex) const {
+  RenderConfig config = renderConfig;
+  config.clearBuffers(clearIndex);
+}
+
 void Rasterizer::drawPixels(const RenderConfig &renderConfig,
                             const PixelFunction &fn) const {
   const Viewport &viewport = *renderConfig.viewport;
@@ -424,7 +436,6 @@ void Rasterizer::drawPixels(const RenderConfig &renderConfig,
 // Bresenham line drawing
 void Rasterizer::drawLine(const RenderConfig &renderConfig,
                           const LinePrimitive &line) const {
-  assert(renderConfig.fragmentShader);
   GFX1993_ZONE_N("rasterize.lines.draw");
 
   using namespace glm;
@@ -490,7 +501,6 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
 void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
                               const TrianglePrimitive &t,
                               TriangleFiller &filler) const {
-  assert(renderConfig.fragmentShader);
   GFX1993_ZONE_N("rasterize.tris.shade");
 
   TriangleSetup setup(
@@ -583,8 +593,36 @@ bool Rasterizer::drawDepthFragment(const RenderConfig &renderConfig,
   }
 }
 
+bool Rasterizer::drawIndexFragment(const RenderConfig &renderConfig,
+                                   const ShadingGeometry &geometry) const {
+  if (renderConfig.depthbuffer && renderConfig.depthTest &&
+      !renderConfig.depthbuffer->isVisible(geometry.windowCoord,
+                                           geometry.depth)) {
+    return false;
+  }
+  // A row of one pixel.
+  static const ShadingGeometry noChange = [] {
+    ShadingGeometry g{};
+    g.position = g.normal = glm::vec3(0);
+    g.color = glm::vec4(0);
+    g.texcoord = glm::vec2(0);
+    return g;
+  }();
+  const float parameter = 0.f;
+  FragmentCounts counts;
+  drawIndexSpan(renderConfig,
+                {geometry, noChange, &parameter, &geometry.depth,
+                 geometry.windowCoord, 1},
+                counts);
+  return counts.drawn == 1;
+}
+
 bool Rasterizer::drawFragment(const RenderConfig &renderConfig,
                               const ShadingGeometry &geometry) const {
+  if (renderConfig.indexedFramebuffer) {
+    return drawIndexFragment(renderConfig, geometry);
+  }
+
   // No need for shading, write to depth buffer and that's it.
   if (!renderConfig.framebuffer) {
     return drawDepthFragment(renderConfig, geometry);

@@ -1,5 +1,6 @@
 #include "Shader.h"
 
+#include <algorithm>
 #include <typeinfo>
 
 using glm::mat3;
@@ -47,6 +48,11 @@ static void shadeSpanOf(Shader &shader, const ShadingSpan &span, Fragment *out,
   for (int i = 0; i < span.size; ++i) {
     out[i] = Fragment{colorOf(i)};
   }
+}
+
+void SingleIndexShader::shadeSpan(const ShadingSpan &span, uint8_t *pixels,
+                                  bool *) {
+  std::fill_n(pixels, span.size, index);
 }
 
 Fragment InputColorShader::shadeSingle(const ShadingGeometry &in) {

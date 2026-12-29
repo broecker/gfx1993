@@ -10,6 +10,13 @@ void RenderConfig::clearBuffers(const glm::vec4 &clearColor) {
     depthbuffer->clear();
 }
 
+void RenderConfig::clearBuffers(uint8_t clearIndex) {
+  if (indexedFramebuffer)
+    indexedFramebuffer->clear(clearIndex);
+  if (depthbuffer)
+    depthbuffer->clear();
+}
+
 bool RenderConfig::hasValidShaderConfiguration() const {
   if (vertexShader == nullptr) {
 #if GFX1993_VERBOSE_RENDER_CONFIG
@@ -18,24 +25,32 @@ bool RenderConfig::hasValidShaderConfiguration() const {
     return false;
   }
 
-  if (fragmentShader == nullptr) {
+  if (indexedFramebuffer ? indexShader == nullptr : fragmentShader == nullptr) {
 #if GFX1993_VERBOSE_RENDER_CONFIG
-    std::cout << "[RenderConfig] No fragment shader attached!\n";
+    std::cout << "[RenderConfig] No "
+              << (indexedFramebuffer ? "index" : "fragment")
+              << " shader attached!\n";
 #endif
     return false;
   }
 
-  return vertexShader && fragmentShader;
+  return true;
 }
 
 bool RenderConfig::hasValidRenderOutput() const {
-  // If both framebuffer and depth buffer are set, check that they have the same
-  // dimensions.
-
   // Make sure we have a viewport and at least a single render target.
-  if (framebuffer == nullptr && depthbuffer == nullptr) {
+  if (!framebuffer && !indexedFramebuffer && !depthbuffer) {
 #if GFX1993_VERBOSE_RENDER_CONFIG
-    std::cout << "[RenderConfig] Error: no Framebuffer or Depthbuffer attached.\n";
+    std::cout
+        << "[RenderConfig] Error: no Framebuffer or Depthbuffer attached.\n";
+#endif
+    return false;
+  }
+
+  if (framebuffer && indexedFramebuffer) {
+#if GFX1993_VERBOSE_RENDER_CONFIG
+    std::cout << "[RenderConfig] Error: both a Framebuffer and an "
+                 "IndexedFramebuffer attached.\n";
 #endif
     return false;
   }
@@ -47,26 +62,33 @@ bool RenderConfig::hasValidRenderOutput() const {
     return false;
   }
 
-  if (framebuffer && depthbuffer) {
-    if ((framebuffer->getWidth() != depthbuffer->getWidth()) ||
-        (framebuffer->getHeight() != depthbuffer->getHeight())) {
+  // If there are both a frame and a depth buffer, check that they have the same
+  // dimensions.
+  const glm::ivec2 size = bufferSize();
+  if (depthbuffer &&
+      size != glm::ivec2(depthbuffer->getWidth(), depthbuffer->getHeight())) {
 #if GFX1993_VERBOSE_RENDER_CONFIG
-      std::cout << "[RenderConfig] Error: " <<
-        "Framebuffer [" << framebuffer->getWidth() << "x" << framebuffer->getHeight() << "] and " <<
-        "Depthbuffer [" << depthbuffer->getWidth() << "x" << depthbuffer->getHeight() << "] have differing resolutions\n.";
+    std::cout << "[RenderConfig] Error: Framebuffer [" << size.x << "x"
+              << size.y << "] and Depthbuffer [" << depthbuffer->getWidth()
+              << "x" << depthbuffer->getHeight()
+              << "] have differing resolutions\n.";
 #endif
-      return false;
-    }
+    return false;
   }
 
   // Make sure the viewport fits the render target.
+  return viewport->origin.x + viewport->size.x <= size.x &&
+         viewport->origin.y + viewport->size.y <= size.y;
+}
+
+glm::ivec2 RenderConfig::bufferSize() const {
   if (framebuffer) {
-    return (viewport->origin.x + viewport->size.x <= static_cast<int>(framebuffer->getWidth()) && 
-            viewport->origin.y + viewport->size.y <= static_cast<int>(framebuffer->getHeight()));
-  } else {
-     return (viewport->origin.x + viewport->size.x <= static_cast<int>(depthbuffer->getWidth()) && 
-            viewport->origin.y + viewport->size.y <= static_cast<int>(depthbuffer->getHeight()));   
+    return {framebuffer->getWidth(), framebuffer->getHeight()};
   }
+  if (indexedFramebuffer) {
+    return {indexedFramebuffer->getWidth(), indexedFramebuffer->getHeight()};
+  }
+  return {depthbuffer->getWidth(), depthbuffer->getHeight()};
 }
 
 bool RenderConfig::isValid() const {

@@ -333,11 +333,7 @@ TiledRasterizer::TiledRasterizer() : queue(std::make_unique<Queue>()) {}
 TiledRasterizer::~TiledRasterizer() = default;
 
 void TiledRasterizer::setBufferSize(const RenderConfig &renderConfig) const {
-  const ivec2 size = renderConfig.framebuffer
-                         ? ivec2(renderConfig.framebuffer->getWidth(),
-                                 renderConfig.framebuffer->getHeight())
-                         : ivec2(renderConfig.depthbuffer->getWidth(),
-                                 renderConfig.depthbuffer->getHeight());
+  const ivec2 size = renderConfig.bufferSize();
   if (size != queue->size) {
     flush();
     queue->size = size;
@@ -349,14 +345,20 @@ bool TiledRasterizer::copyForQueue(const RenderConfig &renderConfig,
   if (!renderConfig.isValid() || renderConfig.drawTriangleBounds) {
     return false;
   }
-  std::shared_ptr<FragmentShader> shader =
-      usableSnapshot(*renderConfig.fragmentShader);
-  if (!shader) {
+  std::shared_ptr<FragmentShader> shader;
+  std::shared_ptr<IndexShader> indexShader;
+  if (renderConfig.indexedFramebuffer) {
+    indexShader = usableSnapshot(*renderConfig.indexShader);
+  } else {
+    shader = usableSnapshot(*renderConfig.fragmentShader);
+  }
+  if (!shader && !indexShader) {
     return false;
   }
   setBufferSize(renderConfig);
   copy = renderConfig;
   copy.fragmentShader = std::move(shader);
+  copy.indexShader = std::move(indexShader);
   copy.viewport = std::make_shared<Viewport>(*renderConfig.viewport);
   return true;
 }
@@ -420,17 +422,37 @@ void TiledRasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig,
 
 void TiledRasterizer::clearBuffers(const RenderConfig &renderConfig,
                                    const glm::vec4 &clearColor) const {
-  setBufferSize(renderConfig);
+  clearInTiles(renderConfig,
+               [framebuffer = renderConfig.framebuffer,
+                clearColor](const ivec2 &first, const ivec2 &last) {
+                 if (framebuffer) {
+                   framebuffer->clear(clearColor, first, last);
+                 }
+               });
+}
+
+void TiledRasterizer::clearBuffers(const RenderConfig &renderConfig,
+                                   uint8_t clearIndex) const {
+  clearInTiles(renderConfig,
+               [framebuffer = renderConfig.indexedFramebuffer,
+                clearIndex](const ivec2 &first, const ivec2 &last) {
+                 if (framebuffer) {
+                   framebuffer->clear(clearIndex, first, last);
+                 }
+               });
+}
+
+void TiledRasterizer::clearInTiles(const RenderConfig &renderConfig,
+                                   const PixelFunction &clearColors) const {
   RenderConfig whole;
   whole.framebuffer = renderConfig.framebuffer;
+  whole.indexedFramebuffer = renderConfig.indexedFramebuffer;
   whole.depthbuffer = renderConfig.depthbuffer;
-  whole.viewport = std::make_shared<Viewport>(ivec2(0), queue->size);
-  drawPixels(whole, [framebuffer = whole.framebuffer,
-                     depthbuffer = whole.depthbuffer,
-                     clearColor](const ivec2 &first, const ivec2 &last) {
-    if (framebuffer) {
-      framebuffer->clear(clearColor, first, last);
-    }
+  whole.viewport =
+      std::make_shared<Viewport>(ivec2(0), renderConfig.bufferSize());
+  drawPixels(whole, [depthbuffer = whole.depthbuffer,
+                     clearColors](const ivec2 &first, const ivec2 &last) {
+    clearColors(first, last);
     if (depthbuffer) {
       depthbuffer->clear(std::numeric_limits<float>::max(), first, last);
     }
