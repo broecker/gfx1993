@@ -482,9 +482,9 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
 }
 
 // Parameter-based rasterization of triangles. It calculates the screen-space
-// bounding box of the triangle, then checks every contained pixel whether it's
-// in the triangle or not. If the fragment is inside, it proceeds to the depth
-// test and shading stage.
+// bounding box of the triangle, then checks every contained pixel whether its
+// center is in the triangle or not. If the fragment is inside, it proceeds to
+// the depth test and shading stage.
 void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
                               const TrianglePrimitive &t) const {
   assert(renderConfig.fragmentShader);
@@ -496,6 +496,9 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
       renderConfig.viewport->calculateWindowCoordinates(t.c.clipPosition));
   setup.clip(renderConfig.viewport->origin,
              renderConfig.viewport->origin + renderConfig.viewport->size - 1);
+  if (setup.empty()) {
+    return;
+  }
   const ivec2 min = setup.min, max = setup.max;
 
   if (renderConfig.drawTriangleBounds && renderConfig.framebuffer) {
@@ -515,11 +518,6 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
       p = ivec2(max.x, y);
       renderConfig.framebuffer->plot(p, bboxColour);
     }
-  }
-
-  // Zero-area triangles cover no pixels.
-  if (setup.orientation == 0) {
-    return;
   }
 
   // Rasterize -- loop over the screen-space bounding box.
