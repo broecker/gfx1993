@@ -12,6 +12,8 @@
 
 namespace gfx1993 {
 
+class TriangleFiller; // Private to the library.
+
 // Main class that does the heavy lifting in putting fragments into the
 // framebuffer.
 //
@@ -111,9 +113,10 @@ private:
   void drawLine(const RenderConfig &renderConfig,
                 const LinePrimitive &line) const;
 
-  // Draws a triangle that was clipped to the viewport.
+  // Draws a triangle that was clipped to the viewport. `filler` is for those
+  // that are drawn on the calling thread.
   void drawTriangle(const RenderConfig &renderConfig,
-                    const TrianglePrimitive &t) const;
+                    const TrianglePrimitive &t, TriangleFiller &filler) const;
 
   // Rasterizes a single fragment /only/ to the depth buffer.
   bool drawDepthFragment(const RenderConfig &renderConfig,

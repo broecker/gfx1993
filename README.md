@@ -66,7 +66,7 @@ correct index color through triangulation.
 - Add dithering
 - Add png input/output
 - Add example with BSP tree traversal after disabling depth writes.
-- Add other rasterizers; for example a Span Renderer
+- Add other rasterizers
 - Finish tile-based rendering: `TiledRasterizer` queues draws and draws them by screen tiles in `flush()`, but points
 are still drawn at once, and the vertices of lines are transformed and clipped in the draw call.
 - Add WAD file loading :) 

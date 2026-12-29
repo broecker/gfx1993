@@ -230,25 +230,10 @@ void sortLines(Batch &batch, const TileGrid &grid) {
   });
 }
 
-struct FragmentCounts {
-  uint32_t drawn = 0, discarded = 0;
-
-  void add(bool wasDrawn) { ++(wasDrawn ? drawn : discarded); }
-  void add(const FragmentCounts &o) {
-    drawn += o.drawn;
-    discarded += o.discarded;
-  }
-  void addTo(PrimitiveDebugInfo &info) const {
-    info.fragmentsDrawn += drawn;
-    info.fragmentsDiscarded += discarded;
-  }
-};
-
 // Draws the part of a triangle that is between two pixels.
-template <typename DrawPixel>
 void drawTrianglePart(const Batch &batch, const BinnedTriangle &t,
                       const ivec2 &first, const ivec2 &last,
-                      DrawPixel &&drawPixel, FragmentCounts &counts) {
+                      TriangleFiller &filler) {
   TriangleSetup setup(t.a, t.b, t.c);
   const ivec2 min = setup.min, max = setup.max;
   setup.clip(first, last);
@@ -273,8 +258,7 @@ void drawTrianglePart(const Batch &batch, const BinnedTriangle &t,
     return *whole;
   };
   for (int y = setup.min.y; y <= setup.max.y; ++y) {
-    fillTriangleRow(batch.draw->config, setup, y, primitive, drawPixel,
-                    counts.drawn, counts.discarded);
+    filler.fillRow(batch.draw->config, setup, y, primitive);
   }
 }
 
@@ -579,6 +563,7 @@ void TiledRasterizer::drawTiles() const {
 void TiledRasterizer::drawTile(size_t tile, Counts &counts) const {
   const ivec2 tileFirst = TileGrid(queue->size).first(tile),
               tileLast = tileFirst + kTileSize - 1;
+  TriangleFiller filler;
   for (size_t n = 0; n < queue->batchCount; ++n) {
     const Batch &batch = queue->batches[n];
     const Draw &d = *batch.draw;
@@ -596,7 +581,7 @@ void TiledRasterizer::drawTile(size_t tile, Counts &counts) const {
     case Draw::Triangles:
       for (uint32_t i = batch.starts[tile]; i < batch.starts[tile + 1]; ++i) {
         drawTrianglePart(batch, batch.triangles[batch.items[i]], first, last,
-                         drawPixel, counts.triangles);
+                         filler);
       }
       break;
     case Draw::Lines:
@@ -618,6 +603,7 @@ void TiledRasterizer::drawTile(size_t tile, Counts &counts) const {
       break;
     }
   }
+  counts.triangles = filler.counts;
 }
 
 } // namespace gfx1993
