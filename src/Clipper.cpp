@@ -118,14 +118,19 @@ Clipper::clipLines(const LinePrimitiveList &lines) const {
 }
 
 // Clips the edge ab against the given plane and returns the point on the plane.
+// One of a and b is inside, the other outside. Their order doesn't matter: two
+// triangles that share an edge go along it in opposite directions, and have to
+// get the same point to the bit, or a crack can open between them.
 static VertexOut clipEdge(const VertexOut &a, const VertexOut &b,
                           const Clipper::Plane &plane) {
-  float da = plane.distance(a.clipPosition);
-  float db = plane.distance(b.clipPosition);
+  const float da = plane.distance(a.clipPosition);
+  const float db = plane.distance(b.clipPosition);
 
-  // One is outside, the other inside -- calculate intersection and clip.
-  float t = da / (da - db);
-  return lerp(a, b, t);
+  // Always interpolate from the inside to the outside.
+  if (da < 0) {
+    return lerp(b, a, db / (db - da));
+  }
+  return lerp(a, b, da / (da - db));
 }
 
 static void setColor(TrianglePrimitive &triangle,
