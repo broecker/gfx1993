@@ -1,6 +1,7 @@
 #include <GUnit.h>
 
 #include <limits>
+#include <random>
 
 #include <glm/ext.hpp>
 #include <glm/gtc/epsilon.hpp>
@@ -722,6 +723,54 @@ GTEST("Rasterizer Test") {
         }
       }
     }
+  }
+
+  SHOULD("Leave no cracks in a mesh that reaches out of the viewport") {
+    // Neighbors share their edges, and many of those are clipped. If they don't
+    // get the same corners there, cracks open. That depends on how the window
+    // coordinates are rounded: at this size it shows, at 160 it doesn't.
+    constexpr int CELLS = 6, SIZE = 128, ROUNDS = 60;
+    RenderConfig config;
+    config.framebuffer = std::make_shared<Framebuffer>(SIZE, SIZE);
+    config.viewport = std::make_shared<Viewport>(0, 0, SIZE, SIZE);
+    config.cullBackFaces = false;
+    config.vertexShader = std::make_shared<TestVertShader>();
+    config.fragmentShader = std::make_shared<TestFragShader>();
+
+    IndexList indices;
+    for (unsigned int j = 0; j < CELLS; ++j) {
+      for (unsigned int i = 0; i < CELLS; ++i) {
+        const unsigned int a = j * (CELLS + 1) + i, b = a + 1,
+                           c = b + CELLS + 1, d = c - 1;
+        for (unsigned int index : {a, b, c, a, c, d}) {
+          indices.push_back(index);
+        }
+      }
+    }
+
+    std::mt19937 rng(1993);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    int holes = 0;
+    for (int round = 0; round < ROUNDS; ++round) {
+      VertexList vertices;
+      for (int j = 0; j <= CELLS; ++j) {
+        for (int i = 0; i <= CELLS; ++i) {
+          // From -1.8 to 1.8, off by a random part of a cell.
+          const float x = (i * 2.f / CELLS - 1) * 1.8f + unit(rng) * 0.15f,
+                      y = (j * 2.f / CELLS - 1) * 1.8f + unit(rng) * 0.15f,
+                      w = 2.f + unit(rng);
+          vertices.emplace_back(vec4(x * w, y * w, 0, w), vec4(1));
+        }
+      }
+      config.framebuffer->clear(vec4(0));
+      rasterizer.drawTriangles(config, vertices, indices);
+      for (int y = 0; y < SIZE; ++y) {
+        for (int x = 0; x < SIZE; ++x) {
+          holes += config.framebuffer->getPixel(x, y).a < 0.5f;
+        }
+      }
+    }
+    EXPECT(holes == 0);
   }
 
   SHOULD("Clear the buffers and draw pixels in the viewport") {
