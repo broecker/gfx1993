@@ -64,6 +64,14 @@ public:
   // May be called from several threads at once.
   virtual Fragment shadeSingle(const ShadingGeometry &in) = 0;
 
+  // Shades a row of a triangle's pixels: writes span.size fragments to `out`.
+  // By default it calls shadeSingle() for each. Overriding it is faster,
+  // because only what it reads is interpolated, and there is one virtual call
+  // instead of one per pixel. It must give the same colors as shadeSingle(),
+  // which still shades points, lines and the screen-filling quad.
+  // May be called from several threads at once.
+  virtual void shadeSpan(const ShadingSpan &span, Fragment *out);
+
   // As VertexShader::snapshot(). Null (the default): draws with this shader
   // can't be queued, and are drawn during the call.
   virtual std::shared_ptr<FragmentShader> snapshot() const { return nullptr; }
@@ -73,6 +81,7 @@ public:
 class InputColorShader : public FragmentShader {
 public:
   Fragment shadeSingle(const ShadingGeometry &in) override;
+  void shadeSpan(const ShadingSpan &span, Fragment *out) override;
 
   std::shared_ptr<FragmentShader> snapshot() const override {
     return std::make_shared<InputColorShader>(*this);
@@ -83,6 +92,7 @@ public:
 class NormalColorShader : public FragmentShader {
 public:
   Fragment shadeSingle(const ShadingGeometry &in) override;
+  void shadeSpan(const ShadingSpan &span, Fragment *out) override;
 
   std::shared_ptr<FragmentShader> snapshot() const override {
     return std::make_shared<NormalColorShader>(*this);
@@ -95,6 +105,7 @@ public:
   SingleColorShader(const glm::vec4 initialColor) : color(initialColor) {}
 
   Fragment shadeSingle(const ShadingGeometry &in) override;
+  void shadeSpan(const ShadingSpan &span, Fragment *out) override;
 
   std::shared_ptr<FragmentShader> snapshot() const override {
     return std::make_shared<SingleColorShader>(*this);
@@ -111,6 +122,7 @@ public:
   TextureShader(std::shared_ptr<Texture> texture) : mode(Texture::LookupMode::CLAMP), texture(texture) {}
 
   Fragment shadeSingle(const ShadingGeometry &in) override;
+  void shadeSpan(const ShadingSpan &span, Fragment *out) override;
 
   std::shared_ptr<FragmentShader> snapshot() const override {
     return std::make_shared<TextureShader>(*this);

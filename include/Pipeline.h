@@ -161,6 +161,51 @@ TrianglePrimitive::rasterize(const glm::vec3 &bary) const {
 ShadingGeometry interpolate(const ShadingGeometry &a, const ShadingGeometry &b,
                             float d);
 
+// Neighboring pixels in one row of a triangle, for a fragment shader to shade
+// at once. Everything is interpolated between the two ends of the row, and only
+// when it is asked for: what a shader doesn't use costs nothing.
+struct ShadingSpan {
+  // At the first pixel of the triangle's row, and how much that changes up to
+  // the last one. (Not of the span: it can be a part of the row.)
+  const ShadingGeometry &first, &change;
+  // For each pixel of the span: how far along the row it is, from 0 to 1 and
+  // with the perspective taken into account; and its depth.
+  const float *parameters, *depths;
+  glm::ivec2 start;
+  int size;
+
+  // One attribute of pixel i, for example `get(&ShadingGeometry::color, i)`.
+  template <typename T> T get(T ShadingGeometry::*attribute, int i) const {
+    return first.*attribute + change.*attribute * parameters[i];
+  }
+  glm::vec3 position(int i) const { return get(&ShadingGeometry::position, i); }
+  glm::vec3 normal(int i) const { return get(&ShadingGeometry::normal, i); }
+  glm::vec4 color(int i) const { return get(&ShadingGeometry::color, i); }
+  glm::vec2 texcoord(int i) const { return get(&ShadingGeometry::texcoord, i); }
+  glm::vec4 varying(int index, int i) const {
+    return first.varying[index] + change.varying[index] * parameters[i];
+  }
+  const glm::vec3 &surfaceNormal() const { return first.surfaceNormal; }
+  glm::ivec2 windowCoord(int i) const { return {start.x + i, start.y}; }
+  float depth(int i) const { return depths[i]; }
+
+  // All of them, as for FragmentShader::shadeSingle().
+  ShadingGeometry geometry(int i) const {
+    ShadingGeometry g;
+    g.position = position(i);
+    g.normal = normal(i);
+    g.surfaceNormal = surfaceNormal();
+    g.color = color(i);
+    g.texcoord = texcoord(i);
+    g.windowCoord = windowCoord(i);
+    g.depth = depth(i);
+    for (int v = 0; v < GFX1993_SHADER_VARYING_COUNT; ++v) {
+      g.varying[v] = varying(v, i);
+    }
+    return g;
+  }
+};
+
 // Final fragment shader output that will be written into a framebuffer.
 struct Fragment {
   glm::vec4 color;

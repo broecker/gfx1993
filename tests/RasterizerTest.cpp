@@ -795,6 +795,140 @@ GTEST("Rasterizer Test") {
     EXPECT(counts.fragmentsDrawn == covered);
   }
 
+  SHOULD("Shade spans as single fragments") {
+    // Hides a shader's shadeSpan(), so that shadeSingle() is used.
+    class OneByOne : public FragmentShader {
+    public:
+      explicit OneByOne(std::shared_ptr<FragmentShader> shader)
+          : shader(std::move(shader)) {}
+      Fragment shadeSingle(const ShadingGeometry &in) override {
+        return shader->shadeSingle(in);
+      }
+      std::shared_ptr<FragmentShader> shader;
+    };
+    // Overrides only shadeSingle(): it has to be used, too.
+    class Inverted : public InputColorShader {
+    public:
+      Fragment shadeSingle(const ShadingGeometry &in) override {
+        return Fragment{vec4(1) - in.color};
+      }
+    };
+
+    constexpr int SIZE = 150; // longer than one span
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> at(-1.5f, 1.5f), unit(0.f, 1.f);
+    VertexList vertices;
+    IndexList indices;
+    for (unsigned int i = 0; i < 90; ++i) {
+      const float w = 0.5f + unit(rng);
+      vertices.emplace_back(vec4(glm::vec3(at(rng), at(rng), at(rng)) * w, w),
+                            glm::vec3(at(rng), at(rng), 1.f),
+                            vec4(unit(rng), unit(rng), unit(rng), unit(rng)),
+                            glm::vec2(unit(rng), unit(rng)));
+      indices.push_back(i);
+    }
+    auto transform = std::make_shared<DefaultVertexTransform>();
+    transform->modelMatrix = transform->viewMatrix =
+        transform->projectionMatrix = glm::mat4(1.f);
+    const std::shared_ptr<FragmentShader> shaders[] = {
+        std::make_shared<InputColorShader>(),
+        std::make_shared<NormalColorShader>(),
+        std::make_shared<SingleColorShader>(vec4(0.2f, 0.4f, 0.6f, 0.5f)),
+        std::make_shared<TextureShader>(
+            Texture::makeCheckerboard(16, 16, 2, vec4(1), vec4(0, 0, 0, 1))),
+        std::make_shared<UVShader>(),
+        std::make_shared<Inverted>()};
+
+    for (const auto &shader : shaders) {
+      for (const bool blend : {false, true}) {
+        const auto draw = [&](std::shared_ptr<FragmentShader> with) {
+          RenderConfig config;
+          config.framebuffer = std::make_shared<Framebuffer>(SIZE, SIZE);
+          config.depthbuffer = std::make_shared<Depthbuffer>(SIZE, SIZE);
+          config.viewport = std::make_shared<Viewport>(0, 0, SIZE, SIZE);
+          config.cullBackFaces = false;
+          config.alphaBlending = blend;
+          config.vertexShader = transform;
+          config.fragmentShader = std::move(with);
+          config.clearBuffers(vec4(0, 0, 0, 1));
+          rasterizer.drawTriangles(config, vertices, indices);
+          return config.framebuffer->getUint8RgbaBuffer();
+        };
+        const auto spans = draw(shader);
+        EXPECT_TRUE(spans == draw(std::make_shared<OneByOne>(shader)));
+        // Not an empty picture.
+        EXPECT_TRUE(std::count(spans.begin(), spans.end(), 0) <
+                    SIZE * SIZE * 3);
+      }
+    }
+  }
+
+  SHOULD("Give the visible pixels of a row to the shader") {
+    // Notes what it gets, and discards every third pixel of a span.
+    class SpanShader : public FragmentShader {
+    public:
+      Fragment shadeSingle(const ShadingGeometry &) override {
+        return Fragment{vec4(1), true};
+      }
+      void shadeSpan(const ShadingSpan &span, Fragment *out) override {
+        for (int i = 0; i < span.size; ++i) {
+          pixels.push_back(span.windowCoord(i));
+          right &=
+              glm::epsilonEqual(span.texcoord(i).x,
+                                (span.windowCoord(i).x + 0.5f) / 100, 1e-5f) &&
+              span.depth(i) == 0.5f;
+          out[i] = Fragment{vec4(1), i % 3 == 0};
+        }
+        sizes.push_back(span.size);
+      }
+      std::vector<ivec2> pixels;
+      std::vector<int> sizes;
+      bool right = true;
+    };
+    auto shader = std::make_shared<SpanShader>();
+    RenderConfig config;
+    config.framebuffer = std::make_shared<Framebuffer>(100, 1);
+    config.depthbuffer = std::make_shared<Depthbuffer>(100, 1);
+    config.viewport = std::make_shared<Viewport>(0, 0, 100, 1);
+    config.vertexShader = std::make_shared<TexcoordVertShader>();
+    config.fragmentShader = shader;
+    config.framebuffer->clear(vec4(0));
+    config.depthbuffer->clear(1.f);
+    // Hidden from 10 to 19, and at 40.
+    for (int x = 10; x < 20; ++x) {
+      config.depthbuffer->plot(x, 0, 0.25f);
+    }
+    config.depthbuffer->plot(40, 0, 0.25f);
+    // One triangle over all of the viewport; texcoord.x is 0 to 1 across it.
+    Vertex a(vec4(-1, -1, 0, 1)), b(vec4(3, -1, 0, 1)), c(vec4(-1, 3, 0, 1));
+    b.texcoord = glm::vec2(2, 0);
+    rasterizer.resetDebugInfo();
+    rasterizer.drawTriangles(config, {a, b, c}, {0, 1, 2});
+
+    EXPECT(shader->right);
+    int next = 0;
+    for (const ivec2 &p : shader->pixels) {
+      next = next == 10 ? 20 : next == 40 ? 41 : next;
+      EXPECT(p == ivec2(next, 0));
+      ++next;
+    }
+    EXPECT(next == 100);
+    int start = 0, drawn = 0;
+    for (const int size : shader->sizes) {
+      for (int i = 0; i < size; ++i) {
+        const ivec2 p = shader->pixels[start + i];
+        const bool kept = i % 3 != 0;
+        EXPECT(config.framebuffer->getPixel(p) == vec4(kept ? 1 : 0));
+        EXPECT(config.depthbuffer->getDepth(p) == (kept ? 0.5f : 1.f));
+        drawn += kept;
+      }
+      start += size;
+    }
+    const auto &counts = rasterizer.getDebugInfo().triangles;
+    EXPECT(counts.fragmentsDrawn == static_cast<uint32_t>(drawn));
+    EXPECT(counts.fragmentsDiscarded == static_cast<uint32_t>(100 - drawn));
+  }
+
   SHOULD("Use the current matrices for every draw") {
     // Both on the calling thread and spread across the pool.
     for (const size_t vertexCount :

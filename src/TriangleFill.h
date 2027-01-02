@@ -4,13 +4,17 @@
 // The pixel loops, apart from the Rasterizer, so that every rasterizer covers
 // and shades the same pixels.
 
+#include "Depthbuffer.h"
+#include "Framebuffer.h"
 #include "Pipeline.h"
 #include "RenderConfig.h"
+#include "Shader.h"
 #include "Viewport.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 
 #include <glm/glm.hpp>
 
@@ -56,6 +60,7 @@ struct TriangleEdge {
   // triangles share is inside of just one of them: the one that has the edge on
   // its left or, if it is horizontal, at its top.
   int64_t least = 0;
+  double inverseStepX = 0;
 
   TriangleEdge() = default;
 
@@ -68,10 +73,21 @@ struct TriangleEdge {
     stepY = dx * kSubpixels;
     origin = dx * (center - int64_t(p.y)) - dy * (center - int64_t(p.x));
     least = stepX > 0 || (stepX == 0 && stepY > 0) ? 0 : 1;
+    inverseStepX = 1. / static_cast<double>(std::abs(stepX));
   }
 
   int64_t at(const glm::ivec2 &pixel) const {
     return origin + stepX * pixel.x + stepY * pixel.y;
+  }
+
+  // How many steps of |stepX| fit into `distance` (>= 0), rounded down. It is
+  // exact: the doubles can only be off by one, which is put right.
+  int64_t wholeSteps(int64_t distance) const {
+    const int64_t step = std::abs(stepX);
+    int64_t steps = static_cast<int64_t>(distance * inverseStepX);
+    steps -= steps * step > distance;
+    steps += (steps + 1) * step <= distance;
+    return steps;
   }
 };
 
@@ -82,6 +98,7 @@ struct TriangleSetup {
   // The pixels whose centers are within the bounds, both included. There may
   // be none: see empty().
   glm::ivec2 min, max;
+  int left, right; // the bounds in x before they are clipped
   // Twice the area, in square subpixels. It is the sum of the edge functions,
   // wherever they are evaluated.
   int64_t area;
@@ -109,6 +126,8 @@ struct TriangleSetup {
     min = (glm::min(a, glm::min(b, c)) + (kSubpixels - 1 - center)) >>
           kSubpixelBits;
     max = (glm::max(a, glm::max(b, c)) - center) >> kSubpixelBits;
+    left = min.x;
+    right = max.x;
   }
 
   // Limits the bounds to a rectangle, corners included.
@@ -135,73 +154,206 @@ struct TriangleSetup {
     return false;
   }
 
+  // Finds the pixels that the triangle covers in a row, clipped or not. False
+  // if there are none.
+  bool findRow(int y, int &first, int &last) const {
+    int64_t skipped = 0, end = right - left; // from the left
+    for (const TriangleEdge &e : edge) {
+      const int64_t inside = e.at({left, y}) - e.least; // if >= 0
+      if (e.stepX > 0) {
+        if (inside < 0) {
+          skipped = std::max(skipped, e.wholeSteps(-inside - 1) + 1);
+        }
+      } else if (inside < 0) {
+        return false;
+      } else if (e.stepX < 0) {
+        end = std::min(end, e.wholeSteps(inside));
+      }
+    }
+    if (skipped > end) {
+      return false;
+    }
+    first = left + static_cast<int>(skipped);
+    last = left + static_cast<int>(end);
+    return true;
+  }
+
+  // The barycentric coordinates of a pixel's center.
+  glm::vec3 weights(const glm::ivec2 &pixel) const {
+    return glm::vec3(edge[0].at(pixel), edge[1].at(pixel), edge[2].at(pixel)) /
+           static_cast<float>(area);
+  }
+
 private:
   static glm::ivec2 subpixels(const glm::vec3 &window) {
-    return glm::ivec2(glm::round(glm::vec2(window) * float(kSubpixels)));
+    // Rounds, as window coordinates aren't negative. (glm::round() is a call.)
+    return glm::ivec2(glm::vec2(window) * float(kSubpixels) + 0.5f);
   }
 };
 
-// Shades one row of a triangle, from setup.min.x to setup.max.x.
-// `primitive()` returns the TrianglePrimitive; it is first called when a pixel
-// passes the depth test. `draw(ShadingGeometry)` says whether it drew it.
-template <typename Primitive, typename Draw>
-inline void
-fillTriangleRow(const RenderConfig &renderConfig, const TriangleSetup &s, int y,
-                Primitive &&primitive, Draw &&draw, uint32_t &fragmentsDrawn,
-                uint32_t &fragmentsDiscarded) {
-  const bool testDepth = renderConfig.depthbuffer && renderConfig.depthTest;
-  const TriangleEdge &e0 = s.edge[0], &e1 = s.edge[1], &e2 = s.edge[2];
-  // The edge functions at the start of the row; each changes by a constant
-  // from one pixel to the next.
-  const glm::ivec2 start(s.min.x, y);
-  int64_t w0 = e0.at(start), w1 = e1.at(start), w2 = e2.at(start);
-  const float area = static_cast<float>(s.area);
+struct FragmentCounts {
+  uint32_t drawn = 0, discarded = 0;
 
-  bool entered = false;
-  for (int x = s.min.x; x <= s.max.x;
-       ++x, w0 += e0.stepX, w1 += e1.stepX, w2 += e2.stepX) {
-    if (w0 < e0.least || w1 < e1.least || w2 < e2.least) {
-      // A triangle is convex: once a row has left it, it won't return.
-      if (entered) {
-        break;
+  void add(bool wasDrawn) { ++(wasDrawn ? drawn : discarded); }
+  void add(const FragmentCounts &o) {
+    drawn += o.drawn;
+    discarded += o.discarded;
+  }
+  void addTo(PrimitiveDebugInfo &info) const {
+    info.fragmentsDrawn += drawn;
+    info.fragmentsDiscarded += discarded;
+  }
+};
+
+// Fills the rows of triangles. It holds the memory for the pixels it works on,
+// so use one for as many triangles as possible; but only from one thread.
+class TriangleFiller {
+public:
+  FragmentCounts counts;
+
+  // Draws a row of a triangle, from setup.min.x to setup.max.x. `primitive()`
+  // returns the TrianglePrimitive; it is first called when a pixel passes the
+  // depth test.
+  template <typename Primitive>
+  void fillRow(const RenderConfig &config, const TriangleSetup &setup, int y,
+               Primitive &&primitive) {
+    int rowFirst, rowLast;
+    if (!setup.findRow(y, rowFirst, rowLast)) {
+      return;
+    }
+    const int first = std::max(rowFirst, setup.min.x),
+              last = std::min(rowLast, setup.max.x);
+    if (first > last) {
+      return;
+    }
+    // Everything is interpolated between the ends of the whole row, also if
+    // only a part of it is drawn, so that the tiles of a TiledRasterizer add up
+    // to the same picture.
+    const glm::vec3 weightsFirst = setup.weights({rowFirst, y}),
+                    weightsLast = setup.weights({rowLast, y});
+    const float depthFirst = glm::dot(weightsFirst, setup.depth),
+                depthChange = glm::dot(weightsLast, setup.depth) - depthFirst;
+    const float step = rowLast > rowFirst ? 1.f / (rowLast - rowFirst) : 0.f;
+
+    const Depthbuffer *test =
+        config.depthTest ? config.depthbuffer.get() : nullptr;
+    std::optional<Row> row;
+    for (int x = first; x <= last; x += kMaxSpan) {
+      const int size = std::min(kMaxSpan, last - x + 1);
+      for (int i = 0; i < size; ++i) {
+        parameters[i] = (x + i - rowFirst) * step;
+        depths[i] = depthFirst + depthChange * parameters[i];
       }
-      continue;
-    }
-    entered = true;
-
-    // determine barycentric coords
-    const glm::vec3 lambda((float)w0 / area, (float)w1 / area,
-                           (float)w2 / area);
-
-    // calculate depth here
-    const float z =
-        lambda.x * s.depth.x + lambda.y * s.depth.y + lambda.z * s.depth.z;
-
-    // Test the depth before interpolating the attributes, which costs far
-    // more than the test.
-    const glm::ivec2 p(x, y);
-    if (testDepth && !renderConfig.depthbuffer->isVisible(p, z)) {
-      ++fragmentsDiscarded;
-      continue;
-    }
-
-    const TrianglePrimitive &t = primitive();
-    glm::vec3 weights = lambda;
-    if (renderConfig.perspectiveCorrect) {
-      weights *= glm::vec3(t.a.invW, t.b.invW, t.c.invW);
-    }
-
-    ShadingGeometry sgeo = t.rasterize(weights);
-    sgeo.windowCoord = p;
-    sgeo.depth = z;
-
-    if (draw(sgeo)) {
-      ++fragmentsDrawn;
-    } else {
-      ++fragmentsDiscarded;
+      // Spans of visible pixels: the depth test costs far less than shading.
+      const auto visible = [&](int i) {
+        return !test || test->isVisible(x + i, y, depths[i]);
+      };
+      bool corrected = false;
+      for (int i = 0; i < size;) {
+        if (!visible(i)) {
+          ++counts.discarded;
+          ++i;
+          continue;
+        }
+        int end = i + 1;
+        while (end < size && visible(end)) {
+          ++end;
+        }
+        const glm::ivec2 start(x + i, y);
+        if (!config.framebuffer) {
+          drawDepths(config, start, depths + i, end - i);
+        } else {
+          if (!row) {
+            row.emplace(primitive(), weightsFirst, weightsLast,
+                        config.perspectiveCorrect);
+          }
+          if (config.perspectiveCorrect && !corrected) {
+            for (int k = i; k < size; ++k) {
+              parameters[k] *=
+                  row->invWLast /
+                  (row->invWFirst +
+                   parameters[k] * (row->invWLast - row->invWFirst));
+            }
+            corrected = true;
+          }
+          drawSpan(config, {row->first, row->change, parameters + i, depths + i,
+                            start, end - i});
+        }
+        i = end;
+      }
     }
   }
-}
+
+private:
+  static constexpr int kMaxSpan = 64;
+
+  // The attributes along a row.
+  struct Row {
+    ShadingGeometry first, change;
+    float invWFirst = 1.f, invWLast = 1.f;
+
+    Row(const TrianglePrimitive &t, glm::vec3 weightsFirst,
+        glm::vec3 weightsLast, bool perspectiveCorrect) {
+      if (perspectiveCorrect) {
+        const glm::vec3 invW(t.a.invW, t.b.invW, t.c.invW);
+        weightsFirst *= invW;
+        weightsLast *= invW;
+        invWFirst = weightsFirst.x + weightsFirst.y + weightsFirst.z;
+        invWLast = weightsLast.x + weightsLast.y + weightsLast.z;
+      }
+      first = t.rasterize(weightsFirst);
+      change = t.rasterize(weightsLast);
+      change.position -= first.position;
+      change.normal -= first.normal;
+      change.color -= first.color;
+      change.texcoord -= first.texcoord;
+      for (int i = 0; i < GFX1993_SHADER_VARYING_COUNT; ++i) {
+        change.varying[i] -= first.varying[i];
+      }
+    }
+  };
+
+  void drawDepths(const RenderConfig &config, const glm::ivec2 &start,
+                  const float *depth, int size) {
+    if (!config.depthWrite) {
+      counts.discarded += size;
+      return;
+    }
+    for (int i = 0; i < size; ++i) {
+      config.depthbuffer->plot(start.x + i, start.y, depth[i]);
+    }
+    counts.drawn += size;
+  }
+
+  void drawSpan(const RenderConfig &config, const ShadingSpan &span) {
+    config.fragmentShader->shadeSpan(span, fragments);
+    Framebuffer &framebuffer = *config.framebuffer;
+    Depthbuffer *depthbuffer =
+        config.depthWrite ? config.depthbuffer.get() : nullptr;
+    for (int i = 0; i < span.size; ++i) {
+      const Fragment &fragment = fragments[i];
+      if (fragment.discard) {
+        ++counts.discarded;
+        continue;
+      }
+      const glm::ivec2 p = span.windowCoord(i);
+      if (depthbuffer) {
+        depthbuffer->plot(p, span.depth(i));
+      }
+      const float alpha = fragment.color.a;
+      if (config.alphaBlending && alpha < 1) {
+        framebuffer.plot(p, framebuffer.getPixel(p) * (1.f - alpha) +
+                                fragment.color * alpha);
+      } else {
+        framebuffer.plot(p, fragment.color);
+      }
+      ++counts.drawn;
+    }
+  }
+
+  float parameters[kMaxSpan], depths[kMaxSpan];
+  Fragment fragments[kMaxSpan];
+};
 
 // Calls `fn(pixel, depth, t)` for every pixel of a line that was clipped to the
 // viewport (Bresenham); t is the parameter for LinePrimitive::rasterize().
