@@ -1,6 +1,9 @@
 #include <GUnit.h>
 
+#include <algorithm>
 #include <limits>
+#include <random>
+#include <vector>
 
 #include <glm/ext.hpp>
 #include <glm/gtc/epsilon.hpp>
@@ -556,6 +559,53 @@ SHOULD("Clip single triangles to NDC") {
       EXPECT(v->clipPosition.x <= 1.f);
     }
   }
+}
+
+SHOULD("Clip a shared edge to the same points in both triangles") {
+  // The edge pq goes from p to q in one triangle and from q to p in the other.
+  // Where it leaves the view, both have to end in exactly the same place.
+  const Clipper clipper;
+  std::mt19937 rng(1993);
+  std::uniform_real_distribution<float> unit(-1.f, 1.f);
+  // The points on the right plane that belong to the edge. Only p and q are
+  // green, so everything else there is darker.
+  const auto pointsOnEdge = [&](const VertexOut &a, const VertexOut &b,
+                                const VertexOut &c) {
+    TrianglePrimitiveList out;
+    clipper.clipTriangleToNdc(a, b, c, out);
+    std::vector<vec4> points;
+    for (const auto &t : out) {
+      for (const VertexOut *v : {&t.a, &t.b, &t.c}) {
+        if (v->color.g > 0.99f &&
+            v->clipPosition.x > 0.9f * v->clipPosition.w &&
+            std::find(points.begin(), points.end(), v->clipPosition) ==
+                points.end()) {
+          points.push_back(v->clipPosition);
+        }
+      }
+    }
+    return points;
+  };
+  int different = 0;
+  for (int i = 0; i < 1000; ++i) {
+    const auto vertex = [&](float x, float y, float green) {
+      VertexOut v{};
+      const float w = 2.f + unit(rng);
+      v.clipPosition = vec4(x * w, y * w, unit(rng) * w * 0.5f, w);
+      v.color = vec4(0, green, 0, 1);
+      return v;
+    };
+    const VertexOut p = vertex(unit(rng) * 0.5f, unit(rng) * 0.3f, 1),
+                    q = vertex(2.f + unit(rng) * 0.5f, unit(rng) * 0.3f, 1),
+                    above = vertex(unit(rng) * 0.5f, 0.8f, 0),
+                    below = vertex(unit(rng) * 0.5f, -0.8f, 0);
+    const auto one = pointsOnEdge(p, q, above),
+               other = pointsOnEdge(q, p, below);
+    ASSERT(one.size() == 1);
+    ASSERT(other.size() == 1);
+    different += one[0] != other[0];
+  }
+  EXPECT(different == 0);
 }
 
 SHOULD("Tell which planes a position is outside of") {
