@@ -24,7 +24,12 @@ public:
     this->plot(p.x, p.y, c);
   }
 
-  void plot(unsigned int x, unsigned int y, const glm::vec4 &c);
+  // Inline, because this runs for every fragment.
+  inline void plot(unsigned int x, unsigned int y, const glm::vec4 &c) {
+    if (x < width && y < height) {
+      data[x + y * width] = c;
+    }
+  }
 
   inline unsigned int getWidth() const { return width; }
 

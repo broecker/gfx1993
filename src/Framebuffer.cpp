@@ -17,13 +17,6 @@ void Framebuffer::clear(const glm::vec4 &c, const glm::ivec2 &first,
   }
 }
 
-void Framebuffer::plot(unsigned int x, unsigned int y, const glm::vec4 &c) {
-  if (x >= 0 && x < width && y >= 0 && y < height) {
-    const int index = x + y * width;
-    data[index] = c;
-  }
-}
-
 const glm::vec4& Framebuffer::getPixel(const glm::vec2& p) const {
   // clamp u and v
   float u = glm::clamp(p.x, 0.f, 1.f);

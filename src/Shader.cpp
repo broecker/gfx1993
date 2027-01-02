@@ -1,5 +1,7 @@
 #include "Shader.h"
 
+#include <typeinfo>
+
 using glm::mat3;
 using glm::mat4;
 using glm::vec3;
@@ -27,21 +29,62 @@ VertexOut DefaultVertexTransform::transformSingle(const Vertex &in) {
   return result;
 }
 
+void FragmentShader::shadeSpan(const ShadingSpan &span, Fragment *out) {
+  for (int i = 0; i < span.size; ++i) {
+    out[i] = shadeSingle(span.geometry(i));
+  }
+}
+
+// Shades a span with `colorOf(pixel)` instead of shadeSingle(). But not for a
+// subclass of Shader: it may have overridden only shadeSingle().
+template <typename Shader, typename ColorOf>
+static void shadeSpanOf(Shader &shader, const ShadingSpan &span, Fragment *out,
+                        ColorOf &&colorOf) {
+  if (typeid(shader) != typeid(Shader)) {
+    shader.FragmentShader::shadeSpan(span, out);
+    return;
+  }
+  for (int i = 0; i < span.size; ++i) {
+    out[i] = Fragment{colorOf(i)};
+  }
+}
+
 Fragment InputColorShader::shadeSingle(const ShadingGeometry &in) {
   return Fragment{in.color};
 }
 
+void InputColorShader::shadeSpan(const ShadingSpan &span, Fragment *out) {
+  shadeSpanOf(*this, span, out, [&](int i) { return span.color(i); });
+}
+
+static vec4 normalColor(const vec3 &normal) {
+  return vec4(abs(normalize(normal)), 1.f);
+}
+
 Fragment NormalColorShader::shadeSingle(const ShadingGeometry &in) {
-  vec3 c = abs(normalize(in.normal));
-  return Fragment{vec4(c, 1.f)};
+  return Fragment{normalColor(in.normal)};
+}
+
+void NormalColorShader::shadeSpan(const ShadingSpan &span, Fragment *out) {
+  shadeSpanOf(*this, span, out,
+              [&](int i) { return normalColor(span.normal(i)); });
 }
 
 Fragment SingleColorShader::shadeSingle(const ShadingGeometry &in) {
   return Fragment{color};
 }
 
+void SingleColorShader::shadeSpan(const ShadingSpan &span, Fragment *out) {
+  shadeSpanOf(*this, span, out, [&](int) { return color; });
+}
+
 Fragment TextureShader::shadeSingle(const ShadingGeometry& in) {
   return Fragment{texture->getTexel(in.texcoord, mode)};
+}
+
+void TextureShader::shadeSpan(const ShadingSpan &span, Fragment *out) {
+  shadeSpanOf(*this, span, out,
+              [&](int i) { return texture->getTexel(span.texcoord(i), mode); });
 }
 
 VertexOut SkyboxVertexShader::transformSingle(const Vertex &in) {

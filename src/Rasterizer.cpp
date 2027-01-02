@@ -347,10 +347,12 @@ void Rasterizer::drawTriangles(const RenderConfig &renderConfig,
   }
 
   // Rasterization.
+  TriangleFiller filler;
   for (size_t i = 0; i < trianglesToDraw.size(); ++i) {
     debugInfo.triangles.drawn++;
-    drawTriangle(renderConfig, clipped[trianglesToDraw[i]]);
+    drawTriangle(renderConfig, clipped[trianglesToDraw[i]], filler);
   }
+  filler.counts.addTo(debugInfo.triangles);
 }
 
 void Rasterizer::drawScreenFillingQuad(const RenderConfig &renderConfig,
@@ -486,7 +488,8 @@ void Rasterizer::drawLine(const RenderConfig &renderConfig,
 // center is in the triangle or not. If the fragment is inside, it proceeds to
 // the depth test and shading stage.
 void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
-                              const TrianglePrimitive &t) const {
+                              const TrianglePrimitive &t,
+                              TriangleFiller &filler) const {
   assert(renderConfig.fragmentShader);
   GFX1993_ZONE_N("rasterize.tris.shade");
 
@@ -524,15 +527,11 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
   {
     GFX1993_ZONE_N("rasterize.tris.shade.fill");
 
-    auto shadeTriangleRow = [&](int y, uint32_t &fragmentsDrawn,
-                                uint32_t &fragmentsDiscarded) {
-      fillTriangleRow(
-          renderConfig, setup, y,
-          [&t]() -> const TrianglePrimitive & { return t; },
-          [&](const ShadingGeometry &sgeo) {
-            return drawFragment(renderConfig, sgeo);
-          },
-          fragmentsDrawn, fragmentsDiscarded);
+    const auto fillRows = [&](TriangleFiller &with, int first, int last) {
+      for (int y = first; y <= last; ++y) {
+        with.fillRow(renderConfig, setup, y,
+                     [&t]() -> const TrianglePrimitive & { return t; });
+      }
     };
 
     const int rowCount = max.y - min.y + 1;
@@ -547,33 +546,25 @@ void Rasterizer::drawTriangle(const RenderConfig &renderConfig,
         boxPixels >= GFX1993_PARALLEL_SHADE_TRIANGLE_MIN_PIXELS) {
       // Each worker accumulates its own counts -- merged into debugInfo once
       // every worker has finished, instead of an atomic increment per fragment.
-      std::vector<std::pair<uint32_t, uint32_t>> perWorkerCounts(
-          threadPool.getThreadCount(), std::make_pair(0u, 0u));
+      std::vector<FragmentCounts> perWorkerCounts(threadPool.getThreadCount());
 
-      threadPool.parallelFor(static_cast<size_t>(rowCount),
-                             [&](size_t worker, size_t begin, size_t end) {
-                               GFX1993_ZONE_N(
-                                   "rasterize.tris.shade.fill.worker");
-                               auto &counts = perWorkerCounts[worker];
-                               for (size_t i = begin; i < end; ++i) {
-                                 shadeTriangleRow(min.y + static_cast<int>(i),
-                                                  counts.first, counts.second);
-                               }
-                             });
+      threadPool.parallelFor(
+          static_cast<size_t>(rowCount),
+          [&](size_t worker, size_t begin, size_t end) {
+            GFX1993_ZONE_N("rasterize.tris.shade.fill.worker");
+            TriangleFiller ownFiller;
+            fillRows(ownFiller, min.y + static_cast<int>(begin),
+                     min.y + static_cast<int>(end) - 1);
+            perWorkerCounts[worker] = ownFiller.counts;
+          });
 
-      for (const auto &counts : perWorkerCounts) {
-        debugInfo.triangles.fragmentsDrawn += counts.first;
-        debugInfo.triangles.fragmentsDiscarded += counts.second;
+      for (const FragmentCounts &counts : perWorkerCounts) {
+        counts.addTo(debugInfo.triangles);
       }
       return;
     }
 #endif
-    uint32_t fragmentsDrawn = 0, fragmentsDiscarded = 0;
-    for (int y = min.y; y <= max.y; ++y) {
-      shadeTriangleRow(y, fragmentsDrawn, fragmentsDiscarded);
-    }
-    debugInfo.triangles.fragmentsDrawn += fragmentsDrawn;
-    debugInfo.triangles.fragmentsDiscarded += fragmentsDiscarded;
+    fillRows(filler, min.y, max.y);
   }
 }
 
