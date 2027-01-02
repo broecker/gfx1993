@@ -208,8 +208,7 @@ void sortTriangles(Batch &batch, const TileGrid &grid) {
              TriangleSetup s(t.a, t.b, t.c);
              s.clip(viewport.origin, last);
              min = s.min;
-             // Without an area it covers nothing: no bounds.
-             max = s.orientation == 0 ? min - 1 : s.max;
+             max = s.empty() ? min - 1 : s.max;
            });
 }
 
@@ -253,7 +252,8 @@ void drawTrianglePart(const Batch &batch, const BinnedTriangle &t,
   TriangleSetup setup(t.a, t.b, t.c);
   const ivec2 min = setup.min, max = setup.max;
   setup.clip(first, last);
-  if ((min != setup.min || max != setup.max) && setup.missesBounds()) {
+  if (setup.empty() ||
+      ((min != setup.min || max != setup.max) && setup.missesBounds())) {
     return;
   }
   // Most triangles far away are small and hidden: only put together those of

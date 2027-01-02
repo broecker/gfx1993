@@ -1,7 +1,10 @@
 #include <GUnit.h>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
+#include <vector>
 
 #include <glm/ext.hpp>
 #include <glm/gtc/epsilon.hpp>
@@ -60,6 +63,47 @@ public:
   Fragment shadeSingle(const ShadingGeometry &in) override {
     return Fragment{.color = vec4(in.texcoord, in.depth, 1), .discard = false};
   }
+};
+
+// Draws triangles with corners in window coordinates, y down, and counts how
+// often each pixel is covered.
+class Coverage {
+public:
+  Coverage(int w, int h) : size(w, h) {
+    config.framebuffer = std::make_shared<Framebuffer>(w, h);
+    config.viewport = std::make_shared<Viewport>(0, 0, w, h);
+    config.depthTest = config.depthWrite = config.cullBackFaces = false;
+    config.vertexShader = std::make_shared<TexcoordVertShader>();
+    config.fragmentShader = std::make_shared<CountingFragShader>(counts, size);
+  }
+
+  const std::vector<int> &draw(const std::vector<glm::vec2> &corners,
+                               const IndexList &indices) {
+    VertexList vertices;
+    for (const glm::vec2 &p : corners) {
+      vertices.emplace_back(
+          vec4(p.x * 2 / size.x - 1, 1 - p.y * 2 / size.y, 0, 1));
+    }
+    counts.assign(size.x * size.y, 0);
+    Rasterizer().drawTriangles(config, vertices, indices);
+    return counts;
+  }
+
+private:
+  struct CountingFragShader : FragmentShader {
+    CountingFragShader(std::vector<int> &counts, const ivec2 &size)
+        : counts(counts), size(size) {}
+    Fragment shadeSingle(const ShadingGeometry &in) override {
+      ++counts[in.windowCoord.y * size.x + in.windowCoord.x];
+      return Fragment{vec4(1)};
+    }
+    std::vector<int> &counts;
+    ivec2 size;
+  };
+
+  ivec2 size;
+  std::vector<int> counts;
+  RenderConfig config;
 };
 
 constexpr int TEST_W = 4;
@@ -436,11 +480,108 @@ GTEST("Rasterizer Test") {
           pixels += fb->getPixel(x, y) == white;
       EXPECT(pixels == size * size);
       EXPECT(rasterizer.getDebugInfo().triangles.drawn == 2);
-      // Pixels on the shared diagonal are covered by both triangles.
-      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn >=
+      // Also the pixels on the shared diagonal are covered only once.
+      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn ==
              static_cast<uint32_t>(size * size));
-      EXPECT(rasterizer.getDebugInfo().triangles.fragmentsDrawn <=
-             static_cast<uint32_t>(size * size + 2 * size));
+    }
+  }
+
+  SHOULD("Cover every pixel of a mesh exactly once") {
+    // The corners are off by a random part of a cell, but not by so much that
+    // the mesh folds over. In some rounds they are at pixel centers, so that
+    // many edges go through centers.
+    // Neighbors share their edges: no gaps, and no pixel twice.
+    constexpr int CELLS = 12, SIZE = 40;
+    Coverage coverage(SIZE, SIZE);
+    std::mt19937 rng(1993);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    for (int round = 0; round < 30; ++round) {
+      const bool atCenters = round % 3 == 1;
+      std::vector<glm::vec2> corners;
+      for (int j = 0; j <= CELLS; ++j) {
+        for (int i = 0; i <= CELLS; ++i) {
+          glm::vec2 p = glm::vec2(i, j) * float(SIZE) / float(CELLS);
+          if (i > 0 && i < CELLS && j > 0 && j < CELLS) {
+            p += glm::vec2(unit(rng), unit(rng)) * float(SIZE) / float(CELLS) *
+                 (atCenters ? 0.08f : 0.2f);
+            if (atCenters) {
+              p = glm::floor(p) + 0.5f;
+            }
+          }
+          corners.push_back(p);
+        }
+      }
+      IndexList indices;
+      for (unsigned int j = 0; j < CELLS; ++j) {
+        for (unsigned int i = 0; i < CELLS; ++i) {
+          const unsigned int a = j * (CELLS + 1) + i, b = a + 1,
+                             c = b + CELLS + 1, d = c - 1;
+          // Either winding, next to each other.
+          const IndexList cell = rng() % 2 ? IndexList{a, b, c, a, d, c}
+                                           : IndexList{a, c, b, a, c, d};
+          indices.insert(indices.end(), cell.begin(), cell.end());
+        }
+      }
+      const std::vector<int> &counts = coverage.draw(corners, indices);
+      EXPECT(std::count(counts.begin(), counts.end(), 1) == SIZE * SIZE);
+    }
+  }
+
+  SHOULD("Cover the pixels whose centers are inside") {
+    constexpr int SIZE = 32;
+    Coverage coverage(SIZE, SIZE);
+    const auto box = [&](float x0, float y0, float x1, float y1) {
+      const std::vector<int> counts = coverage.draw(
+          {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, {0, 1, 2, 0, 2, 3});
+      int left = SIZE, top = SIZE, right = -1, bottom = -1, total = 0;
+      for (int y = 0; y < SIZE; ++y) {
+        for (int x = 0; x < SIZE; ++x) {
+          if (counts[y * SIZE + x]) {
+            left = std::min(left, x), right = std::max(right, x);
+            top = std::min(top, y), bottom = std::max(bottom, y);
+            total += counts[y * SIZE + x];
+          }
+        }
+      }
+      EXPECT(total ==
+             std::max(right - left + 1, 0) * std::max(bottom - top + 1, 0));
+      return vec4(left, top, right, bottom);
+    };
+    // As large as it is, also away from the edges of the viewport.
+    EXPECT(box(8, 4, 24, 12) == vec4(8, 4, 23, 11));
+    // Corners between the pixels count: an edge moves on when it passes a
+    // center, not when its corner enters the next pixel.
+    EXPECT(box(8.4f, 4.4f, 24.4f, 12.4f) == vec4(8, 4, 23, 11));
+    EXPECT(box(8.6f, 4.6f, 24.6f, 12.6f) == vec4(9, 5, 24, 12));
+    // Exactly on the centers: the left and top edges have theirs.
+    EXPECT(box(8.5f, 4.5f, 24.5f, 12.5f) == vec4(8, 4, 23, 11));
+    // Between two centers it covers nothing.
+    EXPECT(box(8.6f, 4, 9.4f, 12) == vec4(SIZE, SIZE, -1, -1));
+  }
+
+  SHOULD("Interpolate at the centers of the pixels") {
+    constexpr int SIZE = 16;
+    RenderConfig config;
+    config.framebuffer = std::make_shared<Framebuffer>(SIZE, SIZE);
+    config.viewport = std::make_shared<Viewport>(0, 0, SIZE, SIZE);
+    config.depthTest = config.depthWrite = false;
+    config.vertexShader = std::make_shared<TexcoordVertShader>();
+    config.fragmentShader = std::make_shared<TexcoordDepthFragShader>();
+    // Texture coordinates and depth from 0 to 1 across the screen.
+    VertexList vertices;
+    for (const glm::vec2 uv :
+         {glm::vec2(0, 1), glm::vec2(1, 1), glm::vec2(1, 0), glm::vec2(0, 0)}) {
+      Vertex v(vec4(uv.x * 2 - 1, 1 - uv.y * 2, uv.x * 2 - 1, 1));
+      v.texcoord = uv;
+      vertices.push_back(v);
+    }
+    rasterizer.drawTriangles(config, vertices, {0, 1, 2, 0, 2, 3});
+    for (int y = 0; y < SIZE; ++y) {
+      for (int x = 0; x < SIZE; ++x) {
+        const float u = (x + 0.5f) / SIZE, v = (y + 0.5f) / SIZE;
+        EXPECT(glm::all(glm::epsilonEqual(config.framebuffer->getPixel(x, y),
+                                          vec4(u, v, u, 1), 1e-5f)));
+      }
     }
   }
 

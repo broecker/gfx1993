@@ -42,32 +42,73 @@ inline glm::ivec2 windowPixel(const Viewport &viewport,
                     viewport.origin + viewport.size - 1);
 }
 
-// Finds which part of the half-space of line a-b point c is in (positive or
-// negative)
-inline int pointInHalfspace(const glm::ivec2 &a, const glm::ivec2 &b,
-                            const glm::ivec2 &c) {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
+// Triangle corners are rounded to 1 / kSubpixels of a pixel. From there on, all
+// decisions about coverage are exact: they are made with integers.
+constexpr int kSubpixelBits = 8;
+constexpr int kSubpixels = 1 << kSubpixelBits;
+
+// One edge of a triangle, as a function of the pixel that is zero on the edge
+// and positive on the inside. It is evaluated at the pixel's center.
+struct TriangleEdge {
+  int64_t stepX = 0, stepY = 0; // from one pixel to the next
+  int64_t origin = 0;           // at pixel (0, 0)
+  // The least value that is inside. A center exactly on an edge that two
+  // triangles share is inside of just one of them: the one that has the edge on
+  // its left or, if it is horizontal, at its top.
+  int64_t least = 0;
+
+  TriangleEdge() = default;
+
+  // Between two corners in subpixels. orientation: see TriangleSetup.
+  TriangleEdge(const glm::ivec2 &p, const glm::ivec2 &q, int orientation) {
+    const int64_t dx = orientation * (int64_t(q.x) - p.x),
+                  dy = orientation * (int64_t(q.y) - p.y);
+    constexpr int center = kSubpixels / 2;
+    stepX = -dy * kSubpixels;
+    stepY = dx * kSubpixels;
+    origin = dx * (center - int64_t(p.y)) - dy * (center - int64_t(p.x));
+    least = stepX > 0 || (stepX == 0 && stepY > 0) ? 0 : 1;
+  }
+
+  int64_t at(const glm::ivec2 &pixel) const {
+    return origin + stepX * pixel.x + stepY * pixel.y;
+  }
+};
 
 // A triangle in window coordinates.
 struct TriangleSetup {
-  glm::vec3 posA, posB, posC; // z is the depth
-  glm::ivec2 a, b, c;         // the pixels the corners are in
-  glm::ivec2 min, max;        // bounds, both included
-  // Inside a triangle, all three edge functions share the sign of its signed
-  // area: <= 0 for one screen-space winding, >= 0 for the other. Back faces
-  // are culled earlier if requested, so either winding is accepted here: this
-  // is -1 or 1. 0: the triangle has no area and covers no pixels (its
-  // barycentric weights would divide by zero).
+  glm::vec3 depth;      // of the corners
+  TriangleEdge edge[3]; // edge i is opposite of corner i
+  // The pixels whose centers are within the bounds, both included. There may
+  // be none: see empty().
+  glm::ivec2 min, max;
+  // Twice the area, in square subpixels. It is the sum of the edge functions,
+  // wherever they are evaluated.
+  int64_t area;
+  // Which way round the corners are on the screen: -1 or 1. Back faces are
+  // culled earlier if requested, so either is accepted here. 0: the triangle
+  // has no area and covers no pixels (its barycentric weights would divide by
+  // zero).
   int orientation;
 
   TriangleSetup(const glm::vec3 &windowA, const glm::vec3 &windowB,
                 const glm::vec3 &windowC)
-      : posA(windowA), posB(windowB), posC(windowC), a(windowA), b(windowB),
-        c(windowC), min(glm::min(a, glm::min(b, c))),
-        max(glm::max(a, glm::max(b, c))) {
-    const int area = pointInHalfspace(a, b, c);
-    orientation = area < 0 ? -1 : area > 0 ? 1 : 0;
+      : depth(windowA.z, windowB.z, windowC.z) {
+    const glm::ivec2 a = subpixels(windowA), b = subpixels(windowB),
+                     c = subpixels(windowC);
+    const int64_t signedArea = (int64_t(b.x) - a.x) * (int64_t(c.y) - a.y) -
+                               (int64_t(b.y) - a.y) * (int64_t(c.x) - a.x);
+    orientation = signedArea < 0 ? -1 : signedArea > 0 ? 1 : 0;
+    area = orientation * signedArea;
+    edge[0] = TriangleEdge(b, c, orientation);
+    edge[1] = TriangleEdge(c, a, orientation);
+    edge[2] = TriangleEdge(a, b, orientation);
+    // The first center at or after the least corner, and the last one at or
+    // before the greatest. Shifting rounds down, also below zero.
+    constexpr int center = kSubpixels / 2;
+    min = (glm::min(a, glm::min(b, c)) + (kSubpixels - 1 - center)) >>
+          kSubpixelBits;
+    max = (glm::max(a, glm::max(b, c)) - center) >> kSubpixelBits;
   }
 
   // Limits the bounds to a rectangle, corners included.
@@ -76,16 +117,27 @@ struct TriangleSetup {
     max = glm::min(max, last);
   }
 
+  // Whether it covers no pixels for certain: it has no area, or slips through
+  // between the centers.
+  bool empty() const {
+    return orientation == 0 || min.x > max.x || min.y > max.y;
+  }
+
   // Whether the bounds, once clipped, are fully outside one of the edges.
   bool missesBounds() const {
-    const auto outside = [&](const glm::ivec2 &p, const glm::ivec2 &q) {
+    for (const TriangleEdge &e : edge) {
       // Linear in x and y: the largest value is at a corner.
-      return orientation * pointInHalfspace(p, q, min) < 0 &&
-             orientation * pointInHalfspace(p, q, max) < 0 &&
-             orientation * pointInHalfspace(p, q, {min.x, max.y}) < 0 &&
-             orientation * pointInHalfspace(p, q, {max.x, min.y}) < 0;
-    };
-    return outside(b, c) || outside(c, a) || outside(a, b);
+      if (e.at({e.stepX > 0 ? max.x : min.x, e.stepY > 0 ? max.y : min.y}) <
+          e.least) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+private:
+  static glm::ivec2 subpixels(const glm::vec3 &window) {
+    return glm::ivec2(glm::round(glm::vec2(window) * float(kSubpixels)));
   }
 };
 
@@ -98,19 +150,17 @@ fillTriangleRow(const RenderConfig &renderConfig, const TriangleSetup &s, int y,
                 Primitive &&primitive, Draw &&draw, uint32_t &fragmentsDrawn,
                 uint32_t &fragmentsDiscarded) {
   const bool testDepth = renderConfig.depthbuffer && renderConfig.depthTest;
-  const glm::ivec2 &a = s.a, &b = s.b, &c = s.c;
+  const TriangleEdge &e0 = s.edge[0], &e1 = s.edge[1], &e2 = s.edge[2];
   // The edge functions at the start of the row; each changes by a constant
   // from one pixel to the next.
   const glm::ivec2 start(s.min.x, y);
-  int w0 = pointInHalfspace(b, c, start);
-  int w1 = pointInHalfspace(c, a, start);
-  int w2 = pointInHalfspace(a, b, start);
+  int64_t w0 = e0.at(start), w1 = e1.at(start), w2 = e2.at(start);
+  const float area = static_cast<float>(s.area);
 
   bool entered = false;
   for (int x = s.min.x; x <= s.max.x;
-       ++x, w0 += b.y - c.y, w1 += c.y - a.y, w2 += a.y - b.y) {
-    if (s.orientation * w0 < 0 || s.orientation * w1 < 0 ||
-        s.orientation * w2 < 0) {
+       ++x, w0 += e0.stepX, w1 += e1.stepX, w2 += e2.stepX) {
+    if (w0 < e0.least || w1 < e1.least || w2 < e2.least) {
       // A triangle is convex: once a row has left it, it won't return.
       if (entered) {
         break;
@@ -120,12 +170,12 @@ fillTriangleRow(const RenderConfig &renderConfig, const TriangleSetup &s, int y,
     entered = true;
 
     // determine barycentric coords
-    const float w = (float)(w0 + w1 + w2);
-    const glm::vec3 lambda((float)w0 / w, (float)w1 / w, (float)w2 / w);
+    const glm::vec3 lambda((float)w0 / area, (float)w1 / area,
+                           (float)w2 / area);
 
     // calculate depth here
     const float z =
-        lambda.x * s.posA.z + lambda.y * s.posB.z + lambda.z * s.posC.z;
+        lambda.x * s.depth.x + lambda.y * s.depth.y + lambda.z * s.depth.z;
 
     // Test the depth before interpolating the attributes, which costs far
     // more than the test.
