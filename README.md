@@ -11,6 +11,36 @@ and index lists. It uses a vertex and a fragment shader to actually transform
 the vertices and calculate the fragment color, so it's fairly flexible.
 Performance, however, is not the prime focus of this project. 
 
+### 256 colors
+To draw like the games of 1993, with one byte per pixel and a palette, give the
+`RenderConfig` an `IndexedFramebuffer` and an `IndexShader` instead of a
+`Framebuffer` and a `FragmentShader`. The shader writes palette indices, a row
+of pixels at a time. For instance, with a table for each distance that maps the
+palette to its hazy colors:
+
+```cpp
+struct HazyTexture : gfx1993::IndexShader {
+  const uint8_t *texels;               // 256 x 256
+  std::array<uint8_t, 256> haze[16];   // near to far
+
+  void shadeSpan(const gfx1993::ShadingSpan &span, uint8_t *pixels,
+                 bool *holes) override {
+    for (int i = 0; i < span.size; ++i) {
+      const glm::ivec2 t(span.texcoord(i) * 255.f);
+      const uint8_t texel = texels[t.y * 256 + t.x];
+      if (texel == 0) {
+        holes[i] = true;               // transparent
+      } else {
+        pixels[i] = haze[int(span.depth(i) * 15)][texel];
+      }
+    }
+  }
+};
+```
+
+This is also the fastest way to draw. `IndexedFramebuffer::palette` can be
+changed at any time, and `getUint8RgbaBuffer()` gives the picture in its colors.
+
 ## License
 MIT Open-Source license; see LICENSE in this root folder. 
 
@@ -70,10 +100,8 @@ This is an unsorted list of outstanding tasks.
 
 - Clean up the rasterizer. There's a lot of old, untouched code in there. Rasterizer should become an abstract class so 
 that specialized rasterizers can be easily implemented.
-- Add true 256 color rendering. We can override the Framebuffer to do so. Add an
-RGB -> indexed color translation table
-and do a Voronoi triangulation on the input. Then, when plotting, pick the
-correct index color through triangulation.
+- Add an RGB -> indexed color translation, so that true color pictures and textures can be used with an
+`IndexedFramebuffer`: do a Voronoi triangulation of the palette, and pick the correct index color through it.
 - Add dithering
 - Add png input/output
 - Add example with BSP tree traversal after disabling depth writes.

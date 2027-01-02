@@ -6,6 +6,7 @@
 
 #include "Depthbuffer.h"
 #include "Framebuffer.h"
+#include "IndexedFramebuffer.h"
 #include "Pipeline.h"
 #include "RenderConfig.h"
 #include "Shader.h"
@@ -205,6 +206,26 @@ struct FragmentCounts {
   }
 };
 
+// Shades visible pixels of an IndexedFramebuffer, at most kMaxSpan.
+constexpr int kMaxSpan = 64;
+inline void drawIndexSpan(const RenderConfig &config, const ShadingSpan &span,
+                          FragmentCounts &counts) {
+  bool holes[kMaxSpan] = {};
+  config.indexShader->shadeSpan(
+      span, config.indexedFramebuffer->getPixels(span.start), holes);
+  Depthbuffer *depthbuffer =
+      config.depthWrite ? config.depthbuffer.get() : nullptr;
+  int drawn = 0;
+  for (int i = 0; i < span.size; ++i) {
+    drawn += !holes[i];
+    if (depthbuffer && !holes[i]) {
+      depthbuffer->plot(span.windowCoord(i), span.depth(i));
+    }
+  }
+  counts.drawn += drawn;
+  counts.discarded += span.size - drawn;
+}
+
 // Fills the rows of triangles. It holds the memory for the pixels it works on,
 // so use one for as many triangles as possible; but only from one thread.
 class TriangleFiller {
@@ -260,7 +281,7 @@ public:
           ++end;
         }
         const glm::ivec2 start(x + i, y);
-        if (!config.framebuffer) {
+        if (!config.framebuffer && !config.indexedFramebuffer) {
           drawDepths(config, start, depths + i, end - i);
         } else {
           if (!row) {
@@ -276,8 +297,13 @@ public:
             }
             corrected = true;
           }
-          drawSpan(config, {row->first, row->change, parameters + i, depths + i,
-                            start, end - i});
+          const ShadingSpan span{row->first, row->change, parameters + i,
+                                 depths + i, start,       end - i};
+          if (config.indexedFramebuffer) {
+            drawIndexSpan(config, span, counts);
+          } else {
+            drawSpan(config, span);
+          }
         }
         i = end;
       }
@@ -285,8 +311,6 @@ public:
   }
 
 private:
-  static constexpr int kMaxSpan = 64;
-
   // The attributes along a row.
   struct Row {
     ShadingGeometry first, change;

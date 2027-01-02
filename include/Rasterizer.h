@@ -1,6 +1,7 @@
 #ifndef RASTERISER_INCLUDED
 #define RASTERISER_INCLUDED
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -61,6 +62,8 @@ public:
   // As renderConfig.clearBuffers(): all of the buffers, not just the viewport.
   virtual void clearBuffers(const RenderConfig &renderConfig,
                             const glm::vec4 &clearColor) const;
+  virtual void clearBuffers(const RenderConfig &renderConfig,
+                            uint8_t clearIndex) const;
 
   // For writing to the buffers without a shader: calls `fn(first, last)` for
   // rectangles (pixels of the buffers, both corners included) that together
@@ -120,6 +123,10 @@ private:
 
   // Rasterizes a single fragment /only/ to the depth buffer.
   bool drawDepthFragment(const RenderConfig &renderConfig,
+                         const ShadingGeometry &geometry) const;
+
+  // drawFragment() for an indexedFramebuffer.
+  bool drawIndexFragment(const RenderConfig &renderConfig,
                          const ShadingGeometry &geometry) const;
 
   // Commits an already-shaded fragment (produced ahead of time, e.g. by the

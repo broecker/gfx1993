@@ -77,6 +77,41 @@ public:
   virtual std::shared_ptr<FragmentShader> snapshot() const { return nullptr; }
 };
 
+// Base class for shading in 256 colors, for an IndexedFramebuffer. Like
+// FragmentShader, it is called for pixels that passed the depth test.
+class IndexShader {
+public:
+  virtual ~IndexShader() = default;
+
+  // Shades a row of span.size pixels. Points and lines have only one.
+  // `pixels` is the picture itself, so a pixel can be read before it is written
+  // (to look up a mix of both colors, or to XOR them), and one that isn't
+  // written stays as it was. Set `holes[i]` (they are false before) for those:
+  // then no depth is written there, either.
+  // May be called from several threads at once.
+  virtual void shadeSpan(const ShadingSpan &span, uint8_t *pixels,
+                         bool *holes) = 0;
+
+  // As VertexShader::snapshot(). Null (the default): draws with this shader
+  // can't be queued, and are drawn during the call.
+  virtual std::shared_ptr<IndexShader> snapshot() const { return nullptr; }
+};
+
+// Shades everything with one palette index.
+class SingleIndexShader : public IndexShader {
+public:
+  explicit SingleIndexShader(uint8_t index) : index(index) {}
+
+  void shadeSpan(const ShadingSpan &span, uint8_t *pixels,
+                 bool *holes) override;
+
+  std::shared_ptr<IndexShader> snapshot() const override {
+    return std::make_shared<SingleIndexShader>(*this);
+  }
+
+  uint8_t index;
+};
+
 // Shades all fragments as the geometry's unlit color vertex attribute.
 class InputColorShader : public FragmentShader {
 public:
